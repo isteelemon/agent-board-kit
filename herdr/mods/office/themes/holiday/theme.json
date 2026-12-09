@@ -1,0 +1,19 @@
+{
+  "name": "Holiday",
+  "swatch": ["#13241c", "#d42a3a", "#fbf3e4", "#f1c24d"],
+  "light": false,
+  "colors": {
+    "bg": "#0c1410", "header": "#101c16", "floor": "#13241c", "lounge": "#2a1812dd", "loungeEdge": "#d42a3a",
+    "ink": "#fbf3e4", "soft": "#f1c27d", "dim": "#9fb5a2", "faint": "#3f5a48", "line": "#24402f",
+    "chip": "#1d3327", "card": "#132219", "desk": "#7a4e2e", "deskFront": "#5a3820", "screen": "#08100c",
+    "bubble": "#2b1a14", "bubbleEdge": "#d42a3a", "bubbleInk": "#fbf3e4", "seat": "#1d3327", "good": "#6fd48a",
+    "bad": "#ff6b6b", "hover": "#24402f", "pick": "#2e5a3e", "input": "#0a120e", "foot": "#08100c",
+    "couchBack": "#8e1f2a", "couch": "#b32a36", "couchSeat": "#f4e9dc", "couchArm": "#6e1720"
+  },
+  "status": {
+    "working": "#6fd48a", "blocked": "#ffc14d", "idle": "#9aa89a", "done": "#8fd3ff", "unsure": "#e9a0c0", "shell": "#b8d8c0"
+  },
+  "labels": { "lounge": "North Pole" },
+  "scene": { "rugAlpha": 0.5, "roomMix": { "to": "#10241a", "amount": 0.5 }, "serves": "cocoa" },
+  "assets": ["backdrop", "desk", "coffee", "shelf", "*-sit", "*-type", "*-wave", "*-hand", "*-doze"]
+}

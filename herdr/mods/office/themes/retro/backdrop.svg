@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="glow" cx="0.5" cy="0.35" r="0.6"><stop offset="0" stop-color="#1b7a3a" stop-opacity="0.45"/><stop offset="1" stop-color="#1b7a3a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="tube" cx="0.5" cy="0.5" r="0.78"><stop offset="0.55" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.7"/></radialGradient>
+    <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="1.4" fill="#000" opacity="0.28"/></pattern>
+  </defs>
+  <rect width="1600" height="900" fill="#020a04"/>
+  <rect width="1600" height="900" fill="url(#glow)"/>
+  <g stroke="#2fd05a" stroke-width="1.2" opacity="0.28"><path d="M800 280 L-1600 900"/><path d="M800 280 L-1450 900"/><path d="M800 280 L-1300 900"/><path d="M800 280 L-1150 900"/><path d="M800 280 L-1000 900"/><path d="M800 280 L-850 900"/><path d="M800 280 L-700 900"/><path d="M800 280 L-550 900"/><path d="M800 280 L-400 900"/><path d="M800 280 L-250 900"/><path d="M800 280 L-100 900"/><path d="M800 280 L50 900"/><path d="M800 280 L200 900"/><path d="M800 280 L350 900"/><path d="M800 280 L500 900"/><path d="M800 280 L650 900"/><path d="M800 280 L800 900"/><path d="M800 280 L950 900"/><path d="M800 280 L1100 900"/><path d="M800 280 L1250 900"/><path d="M800 280 L1400 900"/><path d="M800 280 L1550 900"/><path d="M800 280 L1700 900"/><path d="M800 280 L1850 900"/><path d="M800 280 L2000 900"/><path d="M800 280 L2150 900"/><path d="M800 280 L2300 900"/><path d="M800 280 L2450 900"/><path d="M800 280 L2600 900"/><path d="M800 280 L2750 900"/><path d="M800 280 L2900 900"/><path d="M800 280 L3050 900"/><path d="M800 280 L3200 900"/><path d="M0 283.2 H1600"/><path d="M0 292.7 H1600"/><path d="M0 308.5 H1600"/><path d="M0 330.6 H1600"/><path d="M0 359.1 H1600"/><path d="M0 393.9 H1600"/><path d="M0 435.0 H1600"/><path d="M0 482.4 H1600"/><path d="M0 536.2 H1600"/><path d="M0 596.3 H1600"/><path d="M0 662.8 H1600"/><path d="M0 735.5 H1600"/><path d="M0 814.6 H1600"/><path d="M0 900.0 H1600"/></g>
+  <path d="M0 280 H1600" stroke="#6dff8f" stroke-width="2" opacity="0.35"/>
+  <rect width="1600" height="900" fill="url(#scan)"/>
+  <rect width="1600" height="900" fill="url(#tube)"/>
+</svg>

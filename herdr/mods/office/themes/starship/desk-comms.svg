@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 34">
+  <path d="M5 0 H159 L164 9 H0 Z" fill="#5a3a8a"/>
+  <path d="M5 0 H159 L160 2 H4 Z" fill="#d4b0ff" opacity="0.55"/>
+  <path d="M0 9 H164 L158 34 H6 Z" fill="#1c1034"/>
+  <path d="M0 9 H164 V11 H0 Z" fill="#0b0d1a" opacity="0.5"/>
+  <circle cx="14" cy="17" r="3.7" fill="#cc99ff"/>
+  <circle cx="27.4" cy="17" r="3.7" fill="#ff9ecb"/>
+  <circle cx="40.8" cy="17" r="3.7" fill="#99ccff"/>
+  <circle cx="54.2" cy="17" r="3.7" fill="#ffcc99"/>
+  <circle cx="67.6" cy="17" r="3.7" fill="#cc99ff"/>
+  <circle cx="81" cy="17" r="3.7" fill="#ff9ecb"/>
+  <circle cx="94.4" cy="17" r="3.7" fill="#99ccff"/>
+  <circle cx="107.8" cy="17" r="3.7" fill="#ffcc99"/>
+  <circle cx="121.2" cy="17" r="3.7" fill="#cc99ff"/>
+  <circle cx="134.60000000000002" cy="17" r="3.7" fill="#ff9ecb"/>
+  <circle cx="148" cy="17" r="3.7" fill="#99ccff"/>
+  <circle cx="14" cy="26" r="3.7" fill="#ff9ecb"/>
+  <circle cx="27.4" cy="26" r="3.7" fill="#99ccff"/>
+  <circle cx="40.8" cy="26" r="3.7" fill="#ffcc99"/>
+  <circle cx="54.2" cy="26" r="3.7" fill="#cc99ff"/>
+  <circle cx="67.6" cy="26" r="3.7" fill="#ff9ecb"/>
+  <circle cx="81" cy="26" r="3.7" fill="#99ccff"/>
+  <circle cx="94.4" cy="26" r="3.7" fill="#ffcc99"/>
+  <circle cx="107.8" cy="26" r="3.7" fill="#cc99ff"/>
+  <circle cx="121.2" cy="26" r="3.7" fill="#ff9ecb"/>
+  <circle cx="134.60000000000002" cy="26" r="3.7" fill="#99ccff"/>
+  <circle cx="148" cy="26" r="3.7" fill="#ffcc99"/>
+  <path d="M6 33.4 H158" stroke="#cc99ff" stroke-width="1.2" opacity="0.5"/>
+</svg>

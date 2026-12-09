@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8fafd"/><stop offset="1" stop-color="#e1e7f0"/></linearGradient>
+    <radialGradient id="vig" cx="0.5" cy="0.5" r="0.75"><stop offset="0.6" stop-color="#9fb0c8" stop-opacity="0"/><stop offset="1" stop-color="#9fb0c8" stop-opacity="0.35"/></radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#floor)"/>
+  <g stroke="#b9c4d6" stroke-width="1" opacity="0.45"><path d="M0 0 V900"/><path d="M100 0 V900"/><path d="M200 0 V900"/><path d="M300 0 V900"/><path d="M400 0 V900"/><path d="M500 0 V900"/><path d="M600 0 V900"/><path d="M700 0 V900"/><path d="M800 0 V900"/><path d="M900 0 V900"/><path d="M1000 0 V900"/><path d="M1100 0 V900"/><path d="M1200 0 V900"/><path d="M1300 0 V900"/><path d="M1400 0 V900"/><path d="M1500 0 V900"/><path d="M1600 0 V900"/><path d="M0 0 H1600"/><path d="M0 100 H1600"/><path d="M0 200 H1600"/><path d="M0 300 H1600"/><path d="M0 400 H1600"/><path d="M0 500 H1600"/><path d="M0 600 H1600"/><path d="M0 700 H1600"/><path d="M0 800 H1600"/><path d="M0 900 H1600"/></g>
+  <polygon points="120,0 330,0 900,900 690,900" fill="#ffffff" opacity="0.3"/>
+  <polygon points="450,0 660,0 1230,900 1020,900" fill="#ffffff" opacity="0.26"/>
+  <polygon points="780,0 990,0 1560,900 1350,900" fill="#ffffff" opacity="0.21999999999999997"/>
+  <polygon points="1110,0 1320,0 1890,900 1680,900" fill="#ffffff" opacity="0.18"/>
+  <rect width="1600" height="900" fill="url(#vig)"/>
+</svg>

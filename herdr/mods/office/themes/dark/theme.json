@@ -1,0 +1,16 @@
+{
+  "name": "Dark",
+  "light": false,
+  "colors": {
+    "bg": "#12161d", "header": "#161b24", "floor": "#1a2030", "lounge": "#222838", "loungeEdge": "#343c52",
+    "ink": "#e7eef8", "soft": "#b7c3d4", "dim": "#7d8ba0", "faint": "#4a5566", "line": "#2c3548",
+    "chip": "#2a3344", "card": "#1c2433", "desk": "#6e5438", "deskFront": "#4a3824", "screen": "#0c1218",
+    "bubble": "#3d3420", "bubbleEdge": "#8a6a32", "bubbleInk": "#ffe6a8", "seat": "#2a3344",
+    "good": "#8ee0a8", "bad": "#f0a0a0", "hover": "#3a465c", "pick": "#33405a", "input": "#10151c", "foot": "#0e131a",
+    "couchBack": "#4a4358", "couch": "#5c546c", "couchSeat": "#6a6280", "couchArm": "#3e384c"
+  },
+  "status": {
+    "working": "#5ce08a", "blocked": "#ffc14d", "idle": "#8b97aa", "done": "#4fd6e8", "unsure": "#c48bff", "shell": "#9fb4c8"
+  },
+  "assets": []
+}
