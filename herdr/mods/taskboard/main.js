@@ -19,6 +19,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, run, shared, setShared, layout, watchFolder, nextCommand, setBadge, agents, panes, checking } from "herdr";
 import { planNames } from "./names.js";
+import { planDoing } from "./doing.js";
 import {
   columns, loadConfig, readTasks, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
@@ -44,6 +45,7 @@ const AUTO = "taskboard.auto"; // shared: Manager on (hand-out, reviews, message
 const COUNTS = "taskboard.counts"; // shared: what the board part read last
 const REVIEWING = "taskboard.reviewing"; // shared: {id, at} the task the reviewer reviews now
 const MESSAGING = "taskboard.messaging"; // shared: {at} while the manager handles Agent_Comms messages
+const DOING = "taskboard.doing"; // shared: {address: "TASK-n · keywords"} what each agent works on, for the office bubble (doing.js)
 const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the strip named after their task (names.js)
 const SAFETY_MS = 15000;
 const AUTO_MS = 5000;
@@ -176,7 +178,7 @@ export default class Taskboard extends View {
         this.lastRead = Date.now();
       }
       if (this.part === "board") this.share();
-      if (this.part === "strip") { this.badge(); if (!this.problem) this.nameAgents(); }
+      if (this.part === "strip") { this.badge(); if (!this.problem) { this.nameAgents(); this.shareDoing(); } }
       cx.notify();
       if (this.again) this.refresh(cx);
     });
@@ -208,6 +210,14 @@ export default class Taskboard extends View {
     } catch (e) {
       this.say(`naming agents: ${e.message ?? e}`, true);
     }
+  }
+
+  // strip only: what each agent works on (its in_progress task, the reviewer's or manager's round) for the office's
+  // task bubble. After every board read and whenever a round starts or ends.
+  shareDoing() {
+    if (this.problem || !this.ok) return;
+    const doing = planDoing(this.tasks, this.review, this.round, this.cfg.statuses.in_progress);
+    if (JSON.stringify(doing) !== JSON.stringify(shared(DOING) ?? {})) setShared(DOING, doing);
   }
 
   // ---- actions ------------------------------------------------------------------------------------------------
@@ -275,6 +285,7 @@ export default class Taskboard extends View {
         this.say(`manager: ${e.message ?? e}`, true);
       } finally {
         this.ticking = false;
+        this.shareDoing();
         cx.notify();
       }
     });

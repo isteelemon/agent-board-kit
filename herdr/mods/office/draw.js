@@ -270,6 +270,18 @@ function bubble(person) {
     .child(truncate(person.bubble || "needs your OK", 30));
 }
 
+// Local addition: the board task they work on, as a quieter bubble in
+// the same place ("TASK-n · keywords", "Review TASK-n · …", "Agent_Comms").
+// The taskboard strip publishes it in shared key taskboard.doing; only the
+// task, never thinking or tool activity. The blocked bubble above wins.
+const doingOf = (person) => { const d = shared("taskboard.doing"); return d && typeof d[person.address] === "string" ? d[person.address] : null; };
+
+function taskBubble(text) {
+  return div().absolute().top(-20).left(-14).w(136).px(7).py(3).rounded(7).bg(C.card).border(1).border_color(C.line)
+    .text_size(9).text_color(C.soft).whitespace_nowrap().overflow_hidden()
+    .child(truncate(text, 30));
+}
+
 // The raised arm, drawn apart from the body so it can wave. Measured off the
 // hand SVGs (viewBox 80x96 drawn at 68x80): the arm is x 58..70, the hand is a
 // circle at (64, 22). The body art is the same pose with that arm taken out.
@@ -307,6 +319,7 @@ function personToken(person, spot, model, view) {
   const id = safeId(person.address);
   const st = statusOf(person.status);
   const blocked = person.status === "blocked";
+  const doing = blocked ? null : doingOf(person); // the blocked bubble wins
   const seated = spot.where === "desk";
   // At the desk the hands are on the keyboard (deskArt), so the body is drawn
   // without its resting arms; otherwise there would be four hands.
@@ -348,6 +361,7 @@ function personToken(person, spot, model, view) {
       .on_mouse_up("left", (_e, cx) => view.dropDesk(cx)))
     .on_click((e, cx) => { cx.stop_propagation(); if (view.consumeDragClick()) return; view.focusAgent(person.address, cx, (e && e.click_count >= 2) === true); })
     .when(blocked, (el) => el.child(bubble(person)))
+    .when(!!doing, (el) => el.child(taskBubble(doing)))
     .child(body)
     // Just the name off the desk: the tab name is already under their desk
     // (deskArt), and seated people have both there instead.
