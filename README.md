@@ -21,3 +21,9 @@ and documentation check).
 
 See `RECIPE.md`: prerequisites with download sources, install (by hand or by your Claude agent), update
 and uninstall. In short: `python install.py` (dry run), then `python install.py --apply`.
+
+## Maintaining the kit repo
+
+Before the first push from a clone: `git config core.hooksPath githooks`. The pre-push hook then blocks a push
+whose files or history contain a word from your deny file (config key `deny_words_file`, default
+`~/.agent-board/deny-words.txt`, kept outside the repo); see `docs/CONTRACT.md` section 10.

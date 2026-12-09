@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# pre-push - blocks a push when a deny word is in what it would send (files or history).
+#
+# Activate once per clone:  git config core.hooksPath githooks
+# The scan itself is githooks/deny_scan.py (deny file, rules and the --all mode are described there).
+# Python: AGENT_BOARD_PYTHON, else python, else python3. No Python found: the push is blocked.
+
+here=$(cd "$(dirname "$0")" && pwd)
+py="$AGENT_BOARD_PYTHON"
+if [ -z "$py" ]; then
+  for c in python python3; do
+    if command -v "$c" >/dev/null 2>&1; then py=$c; break; fi
+  done
+fi
+if [ -z "$py" ]; then
+  echo "deny-word check: no Python found (set AGENT_BOARD_PYTHON); push blocked" >&2
+  exit 1
+fi
+exec "$py" -I "$here/deny_scan.py" "$@"

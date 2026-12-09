@@ -16,6 +16,8 @@ install.py                renders and installs everything; dry run by default
 build_zip.py              builds the zip to send
 config.example.json       example user config (neutral values)
 docs/CONTRACT.md          this file
+githooks/pre-push         repo only, not in the zip: deny-word check before a push (section 10)
+githooks/deny_scan.py     the scan behind it
 
 herdr/
   layouts/office-board.json
@@ -86,6 +88,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `agent_comms_dir` | path or null | shared Agent_Comms folder; null = off | `null` |
 | `agent_comms_project_dirs` | list of paths or null | the Agent_Comms hook runs only in sessions started in (or below) these folders; null = every session | default `null` |
 | `obsidian_exe` | path or null | Obsidian program the taskboard's "Open review" starts on Windows; null = the standard per-user install (`~/AppData/Local/Programs/Obsidian/Obsidian.exe`). macOS/Linux use `open`/`xdg-open` | default `null` |
+| `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 
 `statuses` keys and defaults: `todo` "To Do", `ready` "Ready for Agent", `in_progress` "In Progress",
@@ -144,7 +147,7 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 
 - Placeholders: `{{OWNER_NAME}}`, `{{OWNER_SHORT}}`, `{{BOARD_DIR}}`, `{{WORKTREE_ROOT}}`, `{{VAULT_DIR}}`,
   `{{AGENT_COMMS_DIR}}`, `{{PYTHON}}`, `{{BACKLOG_EXE}}`, `{{STATUS_OWNER_REVIEW}}`.
-  Also available (added by TASK-26): `{{VAULT_BACKLOG_FOLDER}}`; `{{HOOKS_DIR}}` (`~/.claude/hooks`, for
+  Also available: `{{VAULT_BACKLOG_FOLDER}}`; `{{HOOKS_DIR}}` (`~/.claude/hooks`, for
   `settings.hooks.json`), `{{CLAUDE_DIR}}` (`~/.claude`), `{{AGENT_BOARD_DIR}}` (`~/.agent-board`), all as
   absolute paths with forward slashes; and one per status: `{{STATUS_TODO}}`, `{{STATUS_READY}}`,
   `{{STATUS_IN_PROGRESS}}`, `{{STATUS_AGENT_REVIEW}}`, `{{STATUS_WAITING}}`, `{{STATUS_DONE}}`.
@@ -201,11 +204,11 @@ The office mod gets its user-specific values the same way as the own mods (secti
 - `BACKLOG_CWD`: set to `board_dir` if unset; if set to another folder, report and leave it.
 - Without a vault, no scheduled mirror task is created. With a vault (Windows) install.py creates the
   scheduled task `Agent board vault sync` (`pythonw -I <board_dir>/tools/vault_sync.py` every 5 minutes).
-- **Install record** (added by TASK-26): `~/.agent-board/installed.json` lists every file the kit wrote with
+- **Install record:** `~/.agent-board/installed.json` lists every file the kit wrote with
   its hash, plus the shortcuts and hook entries it added. A file counts as the kit's only while it still has
   that hash: an update replaces it, `--uninstall` removes it; a changed one is skipped and reported.
   Kit files a later install no longer has (a feature switched off) are removed if unchanged.
-- **Flags** (added by TASK-26): `--config <file>`, `--replace-key <key>` (repeatable), `--uninstall`,
+- **Flags:** `--config <file>`, `--replace-key <key>` (repeatable), `--uninstall`,
   `--home <dir>` (a test profile: every `~` target goes under `<dir>`, the user environment and the scheduled
   task are left alone), `--no-check` (skip `herdr-app check`). Exit codes: 0 done, 3 done but something
   needs attention, 1 error, 2 usage or config error.
@@ -219,18 +222,20 @@ The kit holds no employer rules (no data platform rules, no company names, no co
 folder names of real people). Repo-specific skills such as `pr-review` are mentioned as optional: "if the
 repo has a PR review skill, the reviewer uses it". Examples use neutral values (`Alex`, `C:/git/wt`).
 
+The kit repo enforces this before a push: `githooks/pre-push` (active after `git config core.hooksPath
+githooks`) scans every object the push would send (commit authors and messages, file paths and contents,
+across the whole pushed history) for the words in `deny_words_file` and blocks the push on a hit or when the
+file is missing. `python -I githooks/deny_scan.py --all` runs the same scan over all local history.
+
 ## 11. Tickets
 
-- Each ticket works in its own worktree `C:\git\wt\agent-board-kit-task-<n>` on branch `task-<n>-<slug>`,
-  created from local `main`:
-  `git -C C:\git\agent-board-kit worktree add C:\git\wt\agent-board-kit-task-<n> -b task-<n>-<slug> main`
-- No remote, no push. A ticket touches only the paths it owns; shared files (this contract,
-  `config.example.json`) change only as described at the top.
+- Each ticket works in its own git worktree under `<worktree_root>` on branch `task-<n>-<slug>`, created from
+  local `main`.
+- Tickets don't push; the owner pushes `main` (with the pre-push check of section 10). A ticket touches only
+  the paths it owns; shared files (this contract, `config.example.json`) change only as described at the top.
 - A ticket that depends on another starts after that one is Done and merged into local `main`.
-- **Merging:** a ticket never merges its own branch. Ticket F (TASK-27) merges the branches of tickets A–E
-  (TASK-22 to TASK-26) into local `main`, with the owner's Done as approval, and carries over the live mod
-  edits made after the kit copies were taken. A later kit ticket is merged by the ticket that installs it
-  into the owner's setup.
+- **Merging:** a ticket never merges its own branch. Branches are merged into local `main` with the owner's
+  Done as approval, by the ticket that installs them into the owner's setup.
 - The owner's live setup keeps working throughout. Switching it to the kit is its own ticket, at the end,
   with the owner's own config (their `owner_review` status keeps its current name).
 - Python: 3.12, stdlib only. Shell: bash (Git Bash on Windows). Line endings LF (`.gitattributes`).
