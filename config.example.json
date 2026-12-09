@@ -1,0 +1,20 @@
+{
+  "owner_name": "Alex",
+  "owner_short": "alex",
+  "board_dir": "C:/Users/alex/agent-board",
+  "worktree_root": "C:/git/wt",
+  "python": "python",
+  "backlog_exe": "C:/Users/alex/AppData/Local/Programs/backlog/backlog.exe",
+  "vault_dir": null,
+  "vault_backlog_folder": "Backlog",
+  "agent_comms_dir": null,
+  "statuses": {
+    "todo": "To Do",
+    "ready": "Ready for Agent",
+    "in_progress": "In Progress",
+    "agent_review": "Agent Review",
+    "owner_review": "Alex Review",
+    "waiting": "Waiting",
+    "done": "Done"
+  }
+}

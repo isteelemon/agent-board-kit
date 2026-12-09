@@ -1,0 +1,202 @@
+# Contract
+
+This file is binding for every ticket that builds the kit. The tickets run in parallel, so each one relies on
+what is written here, not on what another ticket happens to do. A ticket that needs to change the contract
+(a new config key, a new path) changes this file in its own branch and names the change in its hand-in.
+
+Decided by the owner of the first setup on 2026-12-09: the kit ships the full board (herdr layout and mods,
+the Backlog.md board kit, the Claude Code pieces), privately as a zip, with Agent_Comms and the vault optional.
+
+## 1. Repo layout
+
+```
+README.md                 what the kit is, prerequisites
+RECIPE.md                 install brief for the receiver's agent (herdr sharing format)
+install.py                renders and installs everything; dry run by default
+build_zip.py              builds the zip to send
+config.example.json       example user config (neutral values)
+docs/CONTRACT.md          this file
+
+herdr/
+  layouts/office-board.json
+  mods/taskboard/         own mod: board view and strip
+  mods/manager-pin/       own mod: the manager's answer panel
+  mods/transcript/        own mod: transcript view
+  mods/office/            third-party mod with local edits (see section 8)
+  keys.add.json           only the shortcuts the kit adds (section 7)
+
+board/
+  tools/claim.py
+  tools/comms_peek.py
+  tools/vault_check.py
+  tools/vault_sync.py
+  tools/import_jira_csv.py
+  templates/config.yml.tmpl
+  templates/manager/MANAGER.md.tmpl
+  templates/manager/REVIEWER.md.tmpl
+  templates/manager/COMMS.md.tmpl
+
+claude/
+  hooks/board-role-rules.sh
+  hooks/agent-comms-check.sh
+  agents/secretary.md.tmpl
+  CLAUDE.board.md.tmpl    the board section for ~/.claude/CLAUDE.md
+  settings.hooks.json     hook entries to merge into ~/.claude/settings.json
+```
+
+The three role files sit in `templates/manager/` because they are installed to `<board_dir>/manager/`.
+
+## 2. Where install.py puts things
+
+| Kit source | Installed to |
+| --- | --- |
+| `herdr/layouts/office-board.json` | `~/.config/herdr-app/layouts/office-board.json` |
+| `herdr/mods/<mod>/` | `~/.config/herdr-app/mods/<mod>/`, plus a rendered `local.json` per board mod (section 5) |
+| `herdr/keys.add.json` | merged into `~/.config/herdr-app/keys.json` |
+| `board/tools/*.py` | `<board_dir>/tools/` |
+| `board/templates/config.yml.tmpl` | `<board_dir>/backlog/config.yml` |
+| `board/templates/manager/*.md.tmpl` | `<board_dir>/manager/*.md` (`COMMS.md` only with Agent_Comms on) |
+| `claude/hooks/*.sh` | `~/.claude/hooks/` (`agent-comms-check.sh` only with Agent_Comms on) |
+| `claude/agents/secretary.md.tmpl` | `~/.claude/agents/secretary.md` |
+| `claude/CLAUDE.board.md.tmpl` | appended to `~/.claude/CLAUDE.md` between markers (section 9) |
+| `claude/settings.hooks.json` | hook entries merged into `~/.claude/settings.json` |
+| user answers | `~/.agent-board/config.json` |
+
+Kit-owned state files (for example the Agent_Comms "seen" list) live in `~/.agent-board/`, not in
+`~/.claude/hooks/`.
+
+## 3. User config
+
+`install.py` writes `~/.agent-board/config.json`. Tools, hooks and mods read it; the environment variable
+`AGENT_BOARD_CONFIG` overrides the path (for tests). Paths are stored with forward slashes.
+
+| Key | Type | Meaning | Example / default |
+| --- | --- | --- | --- |
+| `owner_name` | string | the person who owns the board, as shown in texts | `"Alex"` |
+| `owner_short` | string | lowercase short name (file names, Agent_Comms addressing) | `"alex"` |
+| `board_dir` | path | the Backlog.md board folder (`BACKLOG_CWD`) | `"C:/Users/alex/agent-board"` |
+| `worktree_root` | path | where agents create git worktrees | `"C:/git/wt"` |
+| `python` | path or command | Python 3.12 used by hooks and mods | `"python"` |
+| `backlog_exe` | path | the Backlog.md exe | `".../backlog/backlog.exe"` |
+| `vault_dir` | path or null | Obsidian vault root; null = no vault | `null` |
+| `vault_backlog_folder` | string | folder in the vault for the board mirror | default `"Backlog"` |
+| `agent_comms_dir` | path or null | shared Agent_Comms folder; null = off | `null` |
+| `statuses` | object | board column names, keys below | |
+
+`statuses` keys and defaults: `todo` "To Do", `ready` "Ready for Agent", `in_progress` "In Progress",
+`agent_review` "Agent Review", `owner_review` "`<owner_name>` Review", `waiting` "Waiting", `done` "Done".
+The board columns are these seven in this order. Code refers to a status only through its key, never by its
+name.
+
+New keys: snake_case, optional, with a default written here and in `config.example.json`.
+
+**Reading the config**
+
+- **Python tools** run as `python -I <board_dir>/tools/<tool>.py`. `-I` keeps the script's folder off
+  `sys.path`, so a tool cannot import a shared module: each tool carries its own small `load_config()`
+  (stdlib only). It reads `AGENT_BOARD_CONFIG` or `~/.agent-board/config.json`, fills the defaults above,
+  and if the file is missing prints `agent-board: not configured (<path> missing), run install.py` to
+  stderr and exits 2.
+- **Hooks** (bash) get the interpreter from the hook command: `settings.hooks.json` sets
+  `AGENT_BOARD_PYTHON` inline. They read the values they need with an inline stdlib Python snippet
+  (no `jq`). Without a config file, or with the feature off, a hook prints nothing and exits 0. A hook never
+  fails a Claude session.
+- **Mods** read only `mods/<mod>/local.json` (section 5).
+
+## 4. Optional features
+
+Both are off unless set in the config.
+
+- **No vault** (`vault_dir` null): no mirror (`vault_sync.py` exits 0 with a one-line notice, no scheduled
+  task), no vault check (`vault_check.py` reports "exempt"), and the workers' `Vault:` line is not required:
+  the template blocks `{{#VAULT}}…{{/VAULT}}` are removed.
+- **No Agent_Comms** (`agent_comms_dir` null): `COMMS.md` and `agent-comms-check.sh` are not installed, its
+  hook entries are not merged, `comms_peek.py` reports "off", the taskboard shows no messages count, and the
+  `{{#AGENT_COMMS}}…{{/AGENT_COMMS}}` blocks are removed.
+
+## 5. Mods
+
+- Every user-specific value comes from `herdr/mods/<mod>/local.json`. install.py writes the whole config
+  object (section 3, defaults filled in) to `local.json` of each mod that needs one; a mod reads only the
+  keys it uses.
+- Without `local.json` (or with a required key missing) a mod shows a clear "not configured, run
+  install.py" state. It never falls back to anyone's real paths.
+- No user names, paths or company names in mod code. Texts that name the owner use `owner_name` (e.g.
+  "Approved by `<owner_name>`", "`<owner_name>` feedback"); status names come from `statuses`.
+- `local.json` is never part of the kit repo or the zip.
+
+## 6. Templates
+
+- Placeholders: `{{OWNER_NAME}}`, `{{OWNER_SHORT}}`, `{{BOARD_DIR}}`, `{{WORKTREE_ROOT}}`, `{{VAULT_DIR}}`,
+  `{{AGENT_COMMS_DIR}}`, `{{PYTHON}}`, `{{BACKLOG_EXE}}`, `{{STATUS_OWNER_REVIEW}}`.
+- Optional blocks: `{{#VAULT}}…{{/VAULT}}` and `{{#AGENT_COMMS}}…{{/AGENT_COMMS}}`. Kept (markers removed)
+  when the feature is on, removed with their content when it is off. Blocks do not nest. A block that
+  spans whole lines leaves no empty line behind.
+- install.py does all rendering. An unknown placeholder or an unclosed block is an error, not a silent
+  leftover. Rendered files use LF.
+- `settings.hooks.json` is rendered the same way (it needs `{{PYTHON}}` and the hooks path).
+
+## 7. herdr
+
+- The kit follows herdr's sharing format: `layouts/<name>.json` + `mods/<name>/` + `RECIPE.md`
+  (`~/.config/herdr-app/AGENTS.md`, section "Layouts and mods other people made").
+- Mods used by `office-board`: `office`, `taskboard`, `manager-pin`, `transcript`.
+- `keys.add.json` holds only the three added shortcuts, in herdr's `keys.json` shape (`"global"` section):
+  `ctrl-shift-j` → `taskboard.toggle`, `ctrl-shift-m` → `mod.open:transcript`,
+  `ctrl-shift-y` → `layout.toggle:manager-pin`. A key the user already binds to something else is not
+  replaced: install.py reports it and asks for `--replace-key <key>`.
+- After installing, `herdr-app check` runs for each mod; `mod.json` is written before the JS files.
+- Board roles are herdr labels on terminals: `pickup=yes|reviewer|manager`.
+
+## 8. Third-party office mod
+
+`mods/office` comes from https://github.com/michaellandi/herdr-office-layout (branch main). Upstream has an
+MIT licence (checked 2026-12-09: `LICENSE` at the repo root, "Copyright (c) 2026 Mike Landi" and "the
+herdr-office-layout authors"). MIT allows shipping a modified copy, so the kit ships `herdr/mods/office/` as
+a full copy with the local edits, and must include:
+
+- `herdr/mods/office/LICENSE`: the upstream licence text unchanged;
+- `herdr/mods/office/UPSTREAM.md`: source URL, the upstream commit it is based on, and a list of the local
+  edits (themes lookup fix, board rooms, Manager's office, Review room).
+
+The office mod gets its user-specific values the same way as the own mods (section 5). `office-peek`
+(Apache 2.0) is not used by `office-board` and is not shipped.
+
+## 9. Install rules
+
+- **Dry run by default:** `python install.py` prints every file it would write, merge or skip. `--apply`
+  writes. Re-running is safe: a second `--apply` changes nothing.
+- **Never overwrite user files.** A target that exists and differs is skipped and reported. Merges:
+  - `keys.json`: add missing keys only (section 7).
+  - `~/.claude/settings.json`: add the hook entries that are not there yet; leave all others.
+  - `~/.claude/CLAUDE.md`: the board section goes between `<!-- agent-board:start -->` and
+    `<!-- agent-board:end -->`. Missing markers: append. Present: replace only what is between them.
+  - `config.yml`: a board that already exists keeps its file; missing statuses are reported, not added.
+- `config.json` is created from questions (or `--config <file>`); an existing one is reused.
+- `BACKLOG_CWD`: set to `board_dir` if unset; if set to another folder, report and leave it.
+- Without a vault, no scheduled mirror task is created.
+
+## 10. No company specifics
+
+The kit holds no employer rules (no data platform rules, no company names, no colleagues' names, no shared
+folder names of real people). Repo-specific skills such as `pr-review` are mentioned as optional: "if the
+repo has a PR review skill, the reviewer uses it". Examples use neutral values (`Alex`, `C:/git/wt`).
+
+## 11. Tickets
+
+- Each ticket works in its own worktree `C:\git\wt\agent-board-kit-task-<n>` on branch `task-<n>-<slug>`,
+  created from local `main`:
+  `git -C C:\git\agent-board-kit worktree add C:\git\wt\agent-board-kit-task-<n> -b task-<n>-<slug> main`
+- No remote, no push. A ticket touches only the paths it owns; shared files (this contract,
+  `config.example.json`) change only as described at the top.
+- A ticket that depends on another starts after that one is Done and merged into local `main`.
+- The owner's live setup keeps working throughout. Switching it to the kit is its own ticket, at the end,
+  with the owner's own config (their `owner_review` status keeps its current name).
+- Python: 3.12, stdlib only. Shell: bash (Git Bash on Windows). Line endings LF (`.gitattributes`).
+- Windows first; don't hardcode drive letters or `\` separators where `pathlib` can do it, so macOS and
+  Linux are not ruled out.
+
+## 12. Prerequisites (for the user)
+
+herdr-app 0.1.21 and hc 0.1.23 (herdr.dev), Python 3.12, Claude Code, Backlog.md 1.57.4 standalone exe, Git
+(Git Bash on Windows). Optional: an Obsidian vault, a shared folder for Agent_Comms.
