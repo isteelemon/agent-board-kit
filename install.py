@@ -35,6 +35,9 @@ MANIFEST_VERSION = 1
 SECTION_START = "<!-- agent-board:start -->"
 SECTION_END = "<!-- agent-board:end -->"
 SCHEDULED_TASK = "Agent board vault sync"
+ALLOW_ON_BATTERY = ("$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
+                    "-ExecutionTimeLimit (New-TimeSpan -Minutes 10); "
+                    "Set-ScheduledTask -TaskName '{name}' -Settings $s | Out-Null")
 COMMS_HOOK = "agent-comms-check.sh"
 COMMS_TEMPLATE = "COMMS.md.tmpl"
 
@@ -611,6 +614,11 @@ def plan_schedule(plan: Plan) -> None:
     plan.steps.append(lambda: subprocess.run(
         ["schtasks", "/Create", "/TN", SCHEDULED_TASK, "/SC", "MINUTE", "/MO", "5", "/TR", tr],
         check=True, capture_output=True))
+    # schtasks creates tasks that never start on battery (and stop when it unplugs): a laptop would get no
+    # mirror. schtasks has no flag for it, so the power settings are cleared afterwards.
+    plan.steps.append(lambda: subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                                              ALLOW_ON_BATTERY.format(name=SCHEDULED_TASK)],
+                                             check=True, capture_output=True))
 
 
 def plan_stale(plan: Plan) -> None:
