@@ -143,6 +143,10 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 
 - Placeholders: `{{OWNER_NAME}}`, `{{OWNER_SHORT}}`, `{{BOARD_DIR}}`, `{{WORKTREE_ROOT}}`, `{{VAULT_DIR}}`,
   `{{AGENT_COMMS_DIR}}`, `{{PYTHON}}`, `{{BACKLOG_EXE}}`, `{{STATUS_OWNER_REVIEW}}`.
+  Also available (added by TASK-26): `{{VAULT_BACKLOG_FOLDER}}`; `{{HOOKS_DIR}}` (`~/.claude/hooks`, for
+  `settings.hooks.json`), `{{CLAUDE_DIR}}` (`~/.claude`), `{{AGENT_BOARD_DIR}}` (`~/.agent-board`), all as
+  absolute paths with forward slashes; and one per status: `{{STATUS_TODO}}`, `{{STATUS_READY}}`,
+  `{{STATUS_IN_PROGRESS}}`, `{{STATUS_AGENT_REVIEW}}`, `{{STATUS_WAITING}}`, `{{STATUS_DONE}}`.
 - Optional blocks: `{{#VAULT}}…{{/VAULT}}` and `{{#AGENT_COMMS}}…{{/AGENT_COMMS}}`. Kept (markers removed)
   when the feature is on, removed with their content when it is off. Blocks do not nest. A block that
   spans whole lines leaves no empty line behind. A block may also open and close inside lines and span
@@ -194,7 +198,19 @@ The office mod gets its user-specific values the same way as the own mods (secti
   - `config.yml`: a board that already exists keeps its file; missing statuses are reported, not added.
 - `config.json` is created from questions (or `--config <file>`); an existing one is reused.
 - `BACKLOG_CWD`: set to `board_dir` if unset; if set to another folder, report and leave it.
-- Without a vault, no scheduled mirror task is created.
+- Without a vault, no scheduled mirror task is created. With a vault (Windows) install.py creates the
+  scheduled task `Agent board vault sync` (`pythonw -I <board_dir>/tools/vault_sync.py` every 5 minutes).
+- **Install record** (added by TASK-26): `~/.agent-board/installed.json` lists every file the kit wrote with
+  its hash, plus the shortcuts and hook entries it added. A file counts as the kit's only while it still has
+  that hash: an update replaces it, `--uninstall` removes it; a changed one is skipped and reported.
+  Kit files a later install no longer has (a feature switched off) are removed if unchanged.
+- **Flags** (added by TASK-26): `--config <file>`, `--replace-key <key>` (repeatable), `--uninstall`,
+  `--home <dir>` (a test profile: every `~` target goes under `<dir>`, the user environment and the scheduled
+  task are left alone), `--no-check` (skip `herdr-app check`). Exit codes: 0 done, 3 done but something
+  needs attention, 1 error, 2 usage or config error.
+- `keys.json` missing (herdr never started): skipped and reported; herdr writes the defaults on first start.
+- `build_zip.py` writes `dist/agent-board-kit-<version>.zip` (`dist/` is git-ignored) with the parts of
+  section 1 only; `local.json`, `config.json`, caches, backups and nested git folders never go in.
 
 ## 10. No company specifics
 

@@ -19,5 +19,5 @@ and documentation check).
 
 ## Install
 
-See `RECIPE.md` (written later). Until then, `docs/CONTRACT.md` describes what the kit will contain and how
-it installs.
+See `RECIPE.md`: prerequisites with download sources, install (by hand or by your Claude agent), update
+and uninstall. In short: `python install.py` (dry run), then `python install.py --apply`.
