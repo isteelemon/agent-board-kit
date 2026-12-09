@@ -62,12 +62,9 @@ The three role files sit in `templates/manager/` because they are installed to `
 | `claude/settings.hooks.json` | hook entries merged into `~/.claude/settings.json` |
 | user answers | `~/.agent-board/config.json` |
 
-Kit-owned state files (for example the Agent_Comms "seen" list) live in `~/.agent-board/`, not in
-`~/.claude/hooks/`. The seen list is `~/.agent-board/agent-comms-seen.txt` (one file name per line); the hook
-writes it and `comms_peek.py` reads it, and both accept `AGENT_COMMS_SEEN` as an override for tests.
-
-Board-owned files stay in `<board_dir>`: `.claims.lock` (claim.py), `.vault-sync/` (vault_sync.py state and
-log) and, without a vault, `reviews/` (the reviewer's review notes).
+Kit-owned state files (for example the Agent_Comms "seen" list, `agent-comms-seen.txt`) live next to the
+config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG` in tests), not in
+`~/.claude/hooks/`.
 
 ## 3. User config
 
@@ -82,11 +79,11 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 | `worktree_root` | path | where agents create git worktrees | `"C:/git/wt"` |
 | `python` | path or command | Python 3.12 used by hooks and mods | `"python"` |
 | `backlog_exe` | path | the Backlog.md exe | `".../backlog/backlog.exe"` |
+| `jira_base_url` | string or null | Jira site root for `import_jira_csv.py` card links (`<url>/browse/<KEY>`); null = cards without a link | default `null`, e.g. `"https://example.atlassian.net"` |
+| `jira_project` | string or null | Jira project key; when set, `import_jira_csv.py` skips other projects' issues | default `null`, e.g. `"ABC"` |
 | `vault_dir` | path or null | Obsidian vault root; null = no vault | `null` |
 | `vault_backlog_folder` | string | folder in the vault for the board mirror | default `"Backlog"` |
 | `agent_comms_dir` | path or null | shared Agent_Comms folder; null = off | `null` |
-| `jira_base_url` | string or null | Jira site root for `import_jira_csv.py` card links (`<url>/browse/<KEY>`); null = cards without a link | `null`, e.g. `"https://example.atlassian.net"` |
-| `jira_project` | string or null | Jira project key; when set, `import_jira_csv.py` skips other projects' issues | `null`, e.g. `"ABC"` |
 | `statuses` | object | board column names, keys below | |
 
 `statuses` keys and defaults: `todo` "To Do", `ready` "Ready for Agent", `in_progress` "In Progress",
@@ -121,6 +118,9 @@ Both are off unless set in the config.
 - **No Agent_Comms** (`agent_comms_dir` null): `COMMS.md` and `agent-comms-check.sh` are not installed, its
   hook entries are not merged, `comms_peek.py` reports "off" (`{"new": [], "off": true}`), the taskboard shows no messages count, and the
   `{{#AGENT_COMMS}}…{{/AGENT_COMMS}}` blocks are removed.
+
+Board-owned state stays in `<board_dir>`: `.claims.lock` (claim.py), `.vault-sync/` (vault_sync.py state and
+log) and, without a vault, `reviews/` (the reviewer's review notes).
 
 ## 5. Mods
 

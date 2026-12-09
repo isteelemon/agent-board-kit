@@ -5,11 +5,11 @@
   "worktree_root": "C:/git/wt",
   "python": "python",
   "backlog_exe": "C:/Users/alex/AppData/Local/Programs/backlog/backlog.exe",
+  "jira_base_url": null,
+  "jira_project": null,
   "vault_dir": null,
   "vault_backlog_folder": "Backlog",
   "agent_comms_dir": null,
-  "jira_base_url": null,
-  "jira_project": null,
   "statuses": {
     "todo": "To Do",
     "ready": "Ready for Agent",

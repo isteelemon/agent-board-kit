@@ -10,8 +10,8 @@ it isn't in the seen list, and no <owner_short>-to-* message names it (answered 
 manager's secretary takes them with the hook script.
 
 Config: ~/.agent-board/config.json ($AGENT_BOARD_CONFIG overrides): owner_short, agent_comms_dir (null = off).
-Seen list: ~/.agent-board/agent-comms-seen.txt ($AGENT_COMMS_SEEN overrides, for tests; never test with fake
-files in a real shared folder). Exit codes: 0 ok (also when off), 2 not configured. Stdlib only, Python 3.12.
+Seen list: agent-comms-seen.txt next to the config file (~/.agent-board/ by default), the same file the hook
+writes. Never test with fake files in a real shared folder. Exit codes: 0 ok (also when off), 2 not configured. Stdlib only, Python 3.12.
 """
 import json
 import os
@@ -23,9 +23,13 @@ DEFAULT_STATUSES = {"todo": "To Do", "ready": "Ready for Agent", "in_progress": 
                     "agent_review": "Agent Review", "owner_review": None, "waiting": "Waiting", "done": "Done"}
 
 
+def config_path() -> Path:
+    return Path(os.environ.get("AGENT_BOARD_CONFIG") or Path.home() / ".agent-board" / "config.json")
+
+
 def load_config() -> dict:
     """The user config with defaults filled in; exits 2 if it is missing (stdlib only, no shared module)."""
-    path = Path(os.environ.get("AGENT_BOARD_CONFIG") or Path.home() / ".agent-board" / "config.json")
+    path = config_path()
     if not path.is_file():
         print(f"agent-board: not configured ({path.as_posix()} missing), run install.py", file=sys.stderr)
         sys.exit(2)
@@ -56,7 +60,7 @@ def main() -> int:
         return 0
     me = re.escape(str(cfg["owner_short"]).lower())
     folder = Path(cfg["agent_comms_dir"])
-    seen_file = Path(os.environ.get("AGENT_COMMS_SEEN") or Path.home() / ".agent-board" / "agent-comms-seen.txt")
+    seen_file = config_path().parent / "agent-comms-seen.txt"
     if not folder.is_dir() or not seen_file.exists():  # no folder, or the hook's first run hasn't happened yet
         print(json.dumps({"new": []}))
         return 0

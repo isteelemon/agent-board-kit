@@ -32,9 +32,13 @@ STALE_LOCK_S = 60
 WAIT_LOCK_S = 20
 
 
+def config_path() -> Path:
+    return Path(os.environ.get("AGENT_BOARD_CONFIG") or Path.home() / ".agent-board" / "config.json")
+
+
 def load_config() -> dict:
     """The user config with defaults filled in; exits 2 if it is missing (stdlib only, no shared module)."""
-    path = Path(os.environ.get("AGENT_BOARD_CONFIG") or Path.home() / ".agent-board" / "config.json")
+    path = config_path()
     if not path.is_file():
         print(f"agent-board: not configured ({path.as_posix()} missing), run install.py", file=sys.stderr)
         sys.exit(2)
