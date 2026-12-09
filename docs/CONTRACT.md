@@ -63,7 +63,11 @@ The three role files sit in `templates/manager/` because they are installed to `
 | user answers | `~/.agent-board/config.json` |
 
 Kit-owned state files (for example the Agent_Comms "seen" list) live in `~/.agent-board/`, not in
-`~/.claude/hooks/`.
+`~/.claude/hooks/`. The seen list is `~/.agent-board/agent-comms-seen.txt` (one file name per line); the hook
+writes it and `comms_peek.py` reads it, and both accept `AGENT_COMMS_SEEN` as an override for tests.
+
+Board-owned files stay in `<board_dir>`: `.claims.lock` (claim.py), `.vault-sync/` (vault_sync.py state and
+log) and, without a vault, `reviews/` (the reviewer's review notes).
 
 ## 3. User config
 
@@ -81,6 +85,8 @@ Kit-owned state files (for example the Agent_Comms "seen" list) live in `~/.agen
 | `vault_dir` | path or null | Obsidian vault root; null = no vault | `null` |
 | `vault_backlog_folder` | string | folder in the vault for the board mirror | default `"Backlog"` |
 | `agent_comms_dir` | path or null | shared Agent_Comms folder; null = off | `null` |
+| `jira_base_url` | string or null | Jira site root for `import_jira_csv.py` card links (`<url>/browse/<KEY>`); null = cards without a link | `null`, e.g. `"https://example.atlassian.net"` |
+| `jira_project` | string or null | Jira project key; when set, `import_jira_csv.py` skips other projects' issues | `null`, e.g. `"ABC"` |
 | `statuses` | object | board column names, keys below | |
 
 `statuses` keys and defaults: `todo` "To Do", `ready` "Ready for Agent", `in_progress` "In Progress",
@@ -109,9 +115,11 @@ Both are off unless set in the config.
 
 - **No vault** (`vault_dir` null): no mirror (`vault_sync.py` exits 0 with a one-line notice, no scheduled
   task), no vault check (`vault_check.py` reports "exempt"), and the workers' `Vault:` line is not required:
-  the template blocks `{{#VAULT}}…{{/VAULT}}` are removed.
+  the template blocks `{{#VAULT}}…{{/VAULT}}` are removed. `vault_check.py` always prints a `review note:`
+  line with the path the reviewer writes its review to: `<vault_dir>/<vault_backlog_folder>/Reviews/` with a
+  vault, `<board_dir>/reviews/` without.
 - **No Agent_Comms** (`agent_comms_dir` null): `COMMS.md` and `agent-comms-check.sh` are not installed, its
-  hook entries are not merged, `comms_peek.py` reports "off", the taskboard shows no messages count, and the
+  hook entries are not merged, `comms_peek.py` reports "off" (`{"new": [], "off": true}`), the taskboard shows no messages count, and the
   `{{#AGENT_COMMS}}…{{/AGENT_COMMS}}` blocks are removed.
 
 ## 5. Mods
@@ -131,7 +139,8 @@ Both are off unless set in the config.
   `{{AGENT_COMMS_DIR}}`, `{{PYTHON}}`, `{{BACKLOG_EXE}}`, `{{STATUS_OWNER_REVIEW}}`.
 - Optional blocks: `{{#VAULT}}…{{/VAULT}}` and `{{#AGENT_COMMS}}…{{/AGENT_COMMS}}`. Kept (markers removed)
   when the feature is on, removed with their content when it is off. Blocks do not nest. A block that
-  spans whole lines leaves no empty line behind.
+  spans whole lines leaves no empty line behind. A block may also open and close inside lines and span
+  several lines; then exactly the text between the markers is kept or removed.
 - install.py does all rendering. An unknown placeholder or an unclosed block is an error, not a silent
   leftover. Rendered files use LF.
 - `settings.hooks.json` is rendered the same way (it needs `{{PYTHON}}` and the hooks path).

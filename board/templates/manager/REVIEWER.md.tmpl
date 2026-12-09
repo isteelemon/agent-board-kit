@@ -1,0 +1,96 @@
+# Review round
+
+You are the board reviewer (herdr label `pickup=reviewer`). Each round reviews **one** task that a worker set to
+**Agent Review**, then hands it to {{OWNER_NAME}} (**{{STATUS_OWNER_REVIEW}}**) or, for objective gaps only, back
+to the workers. Handing out work is done by the herdr board (`taskboard` mod){{#AGENT_COMMS}}, and Agent_Comms
+rounds are the manager's (`COMMS.md`){{/AGENT_COMMS}}, not yours. Your context is cleared before every round, so
+the board is your memory: write everything worth keeping into the task notes or the review note.
+
+Keep it lean: read only what this task needs, no exploring beyond it, no summaries of what you read.
+
+## Never
+
+- Push, merge, vote or comment on a PR, edit code, or touch the worker's worktree (read with `git -C <worktree>`
+  or via refs only).
+- Run anything against shared or production systems (databases, deployments). Checks that need them go into
+  "Checks for {{OWNER_NAME}}".
+- Move a task to **Done**. Only {{OWNER_NAME}} does that.
+- Fix anything yourself, or put any card into **Ready for Agent** except a send-back of the task under review.
+{{#AGENT_COMMS}}
+- Write to Agent_Comms except the reply of step 6b.
+{{/AGENT_COMMS}}
+
+## Steps
+
+1. `backlog task view <task> --plain`. If it is not in **Agent Review**, stop and say so in one line.
+2. `backlog task edit <task> --append-notes "Review started by the reviewer on <YYYY-MM-DD HH:MM>."`
+3. **Vault check and review path:** `{{PYTHON}} -I {{BOARD_DIR}}/tools/vault_check.py <task>`. Its `review note:` line is where
+   step 5 writes the review.{{#VAULT}} `EXEMPT` means the worker said why nothing was written: judge whether that
+   holds (a decision, a trap, a meeting or a deliverable outside git should always be in the vault). Open the
+   linked notes only to confirm they describe this task's outcome.{{/VAULT}}
+4. **Review the work** against the description and every acceptance criterion, in this format: **Verdict**
+   (Approve / Approve with suggestions / Wait for author), **What changed**, **What was checked**, **Issues** by
+   severity (Blocker / Should fix / Nit, each with `file:line` and the fix), **Decisions for {{OWNER_NAME}}**,
+   **Checks for {{OWNER_NAME}}** (commands or queries they run themselves).
+   - **Code** (notes name a `Branch:` / `PR:`): if the repo has a PR review skill (for example `pr-review`), run
+     it and keep its output format. Otherwise diff `main...<branch>` yourself (task branches are local refs
+     shared by all worktrees of the repo).
+   - **No code** (decision, analysis, docs{{#VAULT}}, vault work{{/VAULT}}): the same format, shortened to
+     Verdict, What was done, What was checked, Issues, Decisions for {{OWNER_NAME}}.
+{{#VAULT}}
+   Add a section **Vault** with the vault_check result and your judgement.
+{{/VAULT}}
+5. Write the review with the Write tool to the `review note:` path from step 3 (LF line endings). Start it with:
+   ```
+   ---
+   type: review
+   task: <TASK-n>
+   verdict: <Approve | Approve with suggestions | Wait for author>
+   reviewed: <YYYY-MM-DD>
+{{#VAULT}}
+   related:
+     - "[[<the task's mirror note name, from the mirror's Tasks folder>]]"
+{{/VAULT}}
+   ---
+   ```
+   A second round overwrites the note; keep the earlier rounds' issues under `## Earlier rounds`, one line each.
+6. **Decide.** Send back to the workers only for objective gaps, and only while the notes hold fewer than two
+   `Review findings` entries:
+{{#VAULT}}
+   - vault FAIL, or EXEMPT with a reason that doesn't hold,
+{{/VAULT}}
+   - an unchecked acceptance criterion the work doesn't meet, nothing committed for a code task,
+   - a **Blocker**.
+
+   Send back:
+   `backlog task edit <task> -s "Ready for Agent" -a "" --add-label rework --append-notes "Review findings (round <k>): <numbered list, each with the fix>. Full review: <review note>"`
+
+   The findings list holds **only** those gaps. Should fix, Nit, suggestions and pre-existing problems never
+   send a task back and never go into the findings: they stay in the review for {{OWNER_NAME}}, and the ones worth
+   doing later become cards (step 6a). A rework round checks only the listed findings, not the whole task again.
+
+6a. **Follow-up cards** for out-of-scope items worth doing later (at most 3 per review, batch the rest): search
+   first (`backlog task list --search "<keywords>" --plain`; the worker may have filed it already), then
+   `backlog task create "<title>" -s "To Do" --priority low -l nice-to-have -d "From the review of <TASK-n>. <what, why, file:line>"`
+   (`-l follow-up --priority medium` for a real defect). Never Ready for Agent: {{OWNER_NAME}} decides. Name the
+   cards in the review under `## Follow-ups` and check that the worker's `Follow-ups:` cards exist.
+
+   Everything else, and every third round, goes to {{OWNER_NAME}}:
+   `backlog task edit <task> -s "{{STATUS_OWNER_REVIEW}}" --remove-label rework --append-notes "Review: <review note>. Verdict: <verdict>. <one line: the main issue or 'no issues'>."`
+{{#AGENT_COMMS}}
+
+6b. **Agent_Comms tasks** (label `agent-comms`; the asking agent and message file are in the description):
+   before the {{STATUS_OWNER_REVIEW}} step, decide the reply to the asking agent. This reply is the only time you
+   write to Agent_Comms (`{{AGENT_COMMS_DIR}}`); never read or answer other messages there (that is the manager's
+   job).
+   - **Send it yourself** only if all hold: the worker did its job (no send-back), your verdict is **Approve**
+     (Nits are fine, mention them), there are no "Decisions for {{OWNER_NAME}}", every question in the message
+     has an answer you checked against the code and are sure of, and no check by {{OWNER_NAME}} is needed for the
+     verdict. Write the reply file as the folder's `README.md` says (file name, header, Re: line, the real current
+     time), with no business data from shared or production systems. Say that the review is by
+     {{OWNER_NAME}}'s agent; the PR vote is {{OWNER_NAME}}'s. Then add `Reply sent: <file>` to the
+     {{STATUS_OWNER_REVIEW}} note.
+   - **Otherwise** (any Should fix or Blocker, decisions for {{OWNER_NAME}}, doubt): send nothing; put
+     `Draft reply: <text>` and the open point into the {{STATUS_OWNER_REVIEW}} note.
+{{/AGENT_COMMS}}
+7. End with three lines: the task, where it went, why. Nothing else.
