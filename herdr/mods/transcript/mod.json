@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Markdown view",
+  "overlay": { "kind": "popup", "width": 1, "height": 1 },
+  "palette": [
+    {
+      "title": "Markdown view of this agent (toggle with terminal)",
+      "command": "mod.open",
+      "args": { "name": "transcript" },
+      "words": "claude chat transcript markdown agent output"
+    }
+  ]
+}

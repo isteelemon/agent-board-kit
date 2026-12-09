@@ -1,0 +1,2 @@
+# install.py writes local.json per mod; it holds the user's paths and never goes into the kit
+*/local.json
