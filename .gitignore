@@ -1,0 +1,4 @@
+dist/
+local.json
+__pycache__/
+*.pyc
