@@ -1,0 +1,39 @@
+{
+  "hooks": {
+{{#AGENT_COMMS}}
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_BOARD_PYTHON=\"{{PYTHON}}\" bash \"$HOME/.claude/hooks/agent-comms-check.sh\" 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+{{/AGENT_COMMS}}
+    "SessionStart": [
+{{#AGENT_COMMS}}
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_BOARD_PYTHON=\"{{PYTHON}}\" bash \"$HOME/.claude/hooks/agent-comms-check.sh\" 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      },
+{{/AGENT_COMMS}}
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_BOARD_PYTHON=\"{{PYTHON}}\" bash \"$HOME/.claude/hooks/board-role-rules.sh\" 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

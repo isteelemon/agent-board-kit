@@ -62,7 +62,8 @@ The three role files sit in `templates/manager/` because they are installed to `
 | `claude/settings.hooks.json` | hook entries merged into `~/.claude/settings.json` |
 | user answers | `~/.agent-board/config.json` |
 
-Kit-owned state files (for example the Agent_Comms "seen" list) live in `~/.agent-board/`, not in
+Kit-owned state files (for example the Agent_Comms "seen" list, `agent-comms-seen.txt`) live next to the
+config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG` in tests), not in
 `~/.claude/hooks/`.
 
 ## 3. User config
@@ -81,6 +82,7 @@ Kit-owned state files (for example the Agent_Comms "seen" list) live in `~/.agen
 | `vault_dir` | path or null | Obsidian vault root; null = no vault | `null` |
 | `vault_backlog_folder` | string | folder in the vault for the board mirror | default `"Backlog"` |
 | `agent_comms_dir` | path or null | shared Agent_Comms folder; null = off | `null` |
+| `agent_comms_project_dirs` | list of paths or null | the Agent_Comms hook runs only in sessions started in (or below) these folders; null = every session | default `null` |
 | `statuses` | object | board column names, keys below | |
 
 `statuses` keys and defaults: `todo` "To Do", `ready` "Ready for Agent", `in_progress` "In Progress",
@@ -98,7 +100,7 @@ New keys: snake_case, optional, with a default written here and in `config.examp
   and if the file is missing prints `agent-board: not configured (<path> missing), run install.py` to
   stderr and exits 2.
 - **Hooks** (bash) get the interpreter from the hook command: `settings.hooks.json` sets
-  `AGENT_BOARD_PYTHON` inline. They read the values they need with an inline stdlib Python snippet
+  `AGENT_BOARD_PYTHON` inline (unset: the hook tries `python`). They read the values they need with an inline stdlib Python snippet
   (no `jq`). Without a config file, or with the feature off, a hook prints nothing and exits 0. A hook never
   fails a Claude session.
 - **Mods** read only `mods/<mod>/local.json` (section 5).
@@ -134,7 +136,12 @@ Both are off unless set in the config.
   spans whole lines leaves no empty line behind.
 - install.py does all rendering. An unknown placeholder or an unclosed block is an error, not a silent
   leftover. Rendered files use LF.
-- `settings.hooks.json` is rendered the same way (it needs `{{PYTHON}}` and the hooks path).
+- `settings.hooks.json` is rendered the same way. It needs only `{{PYTHON}}`; the hooks path is written as
+  `$HOME/.claude/hooks/…`, which the shell expands (Claude Code runs hook commands in bash, Git Bash on
+  Windows). The Agent_Comms entries sit in `{{#AGENT_COMMS}}` blocks, so with the feature off the rendered
+  file holds only the role hook. The rendered file has the shape of `settings.json` (`{"hooks": {<event>:
+  [<group>, …]}}`, one group per hook command); install.py adds each group whose `command` is not yet in
+  that event's list.
 
 ## 7. herdr
 
