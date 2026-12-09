@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 34">
+  <path d="M5 0 H159 L164 9 H0 Z" fill="#3a3180"/>
+  <path d="M5 0 H159 L160 2 H4 Z" fill="#a79cff" opacity="0.55"/>
+  <path d="M0 9 H164 L158 34 H6 Z" fill="#14112f"/>
+  <path d="M0 9 H164 V11 H0 Z" fill="#0b0d1a" opacity="0.5"/>
+  <rect x="4" y="13" width="30" height="18" rx="9" fill="#ff9e3d"/>
+  <rect x="37" y="13" width="26" height="8" rx="4" fill="#ffcc99"/>
+  <rect x="37" y="23" width="26" height="8" rx="4" fill="#cc99ff"/>
+  <rect x="66" y="13" width="40" height="8" rx="4" fill="#99ccff"/>
+  <rect x="66" y="23" width="18" height="8" rx="4" fill="#ff9e3d"/>
+  <rect x="87" y="23" width="19" height="8" rx="4" fill="#ffcc99"/>
+  <rect x="109" y="13" width="22" height="18" rx="9" fill="#cc99ff"/>
+  <rect x="134" y="13" width="24" height="8" rx="4" fill="#ff9e3d"/>
+  <rect x="134" y="23" width="24" height="8" rx="4" fill="#99ccff"/>
+  <path d="M6 33.4 H158" stroke="#6ac4ff" stroke-width="1.2" opacity="0.5"/>
+</svg>

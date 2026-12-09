@@ -1,0 +1,20 @@
+{
+  "name": "Starship",
+  "swatch": ["#101431", "#ff9e3d", "#9a86c8", "#7be0c0"],
+  "light": false,
+  "colors": {
+    "bg": "#070812", "header": "#0d1022", "floor": "#101431", "lounge": "#181238cc", "loungeEdge": "#4a3a8a",
+    "ink": "#ffe0b0", "soft": "#f2b866", "dim": "#9a86c8", "faint": "#4a3f7a", "line": "#2a2a5c",
+    "chip": "#221c4a", "card": "#121638", "desk": "#3a3470", "deskFront": "#272256", "screen": "#04060f",
+    "bubble": "#2a1f4a", "bubbleEdge": "#ff9e3d", "bubbleInk": "#ffd9a0", "seat": "#221c4a", "good": "#7be0c0",
+    "bad": "#ff7a7a", "hover": "#34296a", "pick": "#46388a", "input": "#0a0c1e", "foot": "#04050c",
+    "couchBack": "#2b2468", "couch": "#3a3180", "couchSeat": "#4a3f9a", "couchArm": "#1d1850",
+    "aft": "#241f66", "aftTrim": "#d9a21b", "aftGlow": "#7be0c0"
+  },
+  "status": {
+    "working": "#7be0c0", "blocked": "#ff9e3d", "idle": "#8f86b8", "done": "#6ac4ff", "unsure": "#e08aff", "shell": "#a8b4e8"
+  },
+  "labels": { "lounge": "Ready Room" },
+  "scene": { "rugAlpha": 0.45, "arrange": "bridge", "arcDepth": 84, "props": false, "aft": true, "flat": ["helm", "ops", "tactical"] },
+  "assets": ["backdrop", "viewscreen", "chair", "desk", "monitor", "desk-*", "monitor-*", "tactical-bank", "coffee", "shelf", "*-sit", "*-type", "*-wave", "*-hand", "*-doze"]
+}

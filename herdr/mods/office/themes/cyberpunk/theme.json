@@ -1,0 +1,19 @@
+{
+  "name": "Cyberpunk",
+  "swatch": ["#120826", "#ff2e93", "#00e5ff", "#fcee09"],
+  "light": false,
+  "colors": {
+    "bg": "#07030f", "header": "#0d0720", "floor": "#120826", "lounge": "#1a0b33cc", "loungeEdge": "#ff2e93",
+    "ink": "#e8f7ff", "soft": "#8fe9ff", "dim": "#9a7bd0", "faint": "#4a2d7a", "line": "#3a1d6a",
+    "chip": "#241046", "card": "#120826", "desk": "#2a1650", "deskFront": "#0d0820", "screen": "#04020c",
+    "bubble": "#26103f", "bubbleEdge": "#ff2e93", "bubbleInk": "#ffe6fb", "seat": "#241046", "good": "#39ff14",
+    "bad": "#ff3860", "hover": "#3a1d6a", "pick": "#4b2590", "input": "#0a0418", "foot": "#05020c",
+    "couchBack": "#2a1650", "couch": "#3a1d6a", "couchSeat": "#ff2e93", "couchArm": "#1a0b33"
+  },
+  "status": {
+    "working": "#39ff14", "blocked": "#fcee09", "idle": "#8a7bb0", "done": "#00e5ff", "unsure": "#ff2e93", "shell": "#7fd7ff"
+  },
+  "labels": { "lounge": "Noodle Bar" },
+  "scene": { "rugAlpha": 0.5, "roomMix": { "to": "#1a0633", "amount": 0.55 }, "props": false, "serves": "noodles" },
+  "assets": ["backdrop", "desk", "monitor", "coffee", "shelf", "*-sit", "*-type", "*-wave", "*-hand", "*-doze"]
+}

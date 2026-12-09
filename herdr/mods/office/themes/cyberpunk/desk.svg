@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 34">
+  <path d="M5 0 H159 L164 9 H0 Z" fill="#1f0f3d"/>
+  <path d="M5 0 H159" stroke="#ff2e93" stroke-width="3" opacity="0.35"/>
+  <path d="M5 0.8 H159" stroke="#ff2e93" stroke-width="1.4"/>
+  <path d="M0 9 H164 L158 34 H6 Z" fill="#0c0620"/>
+  <path d="M0 9 H164" stroke="#00e5ff" stroke-width="1" opacity="0.55"/>
+  <path d="M14 14 H46 L42 22 H10 Z" fill="#ff2e93" opacity="0.85"/>
+  <path d="M50 14 H78 L74 22 H46 Z" fill="#00e5ff" opacity="0.8"/>
+  <path d="M86 14 H114 L110 22 H82 Z" fill="#fcee09" opacity="0.8"/>
+  <path d="M118 14 H150 L146 22 H114 Z" fill="#ff2e93" opacity="0.85"/>
+  <rect x="22" y="25" width="120" height="3" rx="1.5" fill="#00e5ff" opacity="0.35"/>
+  <rect x="30" y="25.6" width="46" height="1.8" rx="0.9" fill="#00e5ff"/>
+  <rect x="96" y="25.6" width="30" height="1.8" rx="0.9" fill="#ff2e93"/>
+  <path d="M6 33.4 H158" stroke="#00e5ff" stroke-width="3" opacity="0.3"/>
+  <path d="M6 33.4 H158" stroke="#00e5ff" stroke-width="1.2"/>
+</svg>

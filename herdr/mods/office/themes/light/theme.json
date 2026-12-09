@@ -1,0 +1,17 @@
+{
+  "name": "Light",
+  "light": true,
+  "colors": {
+    "bg": "#e9edf3", "header": "#dde3ec", "floor": "#f3f5f9", "lounge": "#e6e9f0e0", "loungeEdge": "#c3cad8",
+    "ink": "#1c2433", "soft": "#3b475c", "dim": "#657287", "faint": "#a4aebf", "line": "#c9d0dc",
+    "chip": "#d5dce8", "card": "#fbfcfe", "desk": "#b9966a", "deskFront": "#9a7a52", "screen": "#1a2230",
+    "bubble": "#fff3d1", "bubbleEdge": "#d2a24a", "bubbleInk": "#5a4210", "seat": "#d5dce8", "good": "#1f7a45",
+    "bad": "#b03a3a", "hover": "#c7d0e0", "pick": "#bac6da", "input": "#ffffff", "foot": "#dde3ec",
+    "couchBack": "#b9b2cc", "couch": "#c9c3dc", "couchSeat": "#d8d3e8", "couchArm": "#a49dbd"
+  },
+  "status": {
+    "working": "#1f9d55", "blocked": "#c77d00", "idle": "#6b778a", "done": "#0e8fa3", "unsure": "#8a4fd0", "shell": "#5b7186"
+  },
+  "scene": { "rugAlpha": 0.6, "roomMix": { "to": "#eef2f9", "amount": 0.82 } },
+  "assets": ["backdrop"]
+}
