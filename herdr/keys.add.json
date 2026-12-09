@@ -1,0 +1,7 @@
+{
+  "global": {
+    "ctrl-shift-j": "taskboard.toggle",
+    "ctrl-shift-m": "mod.open:transcript",
+    "ctrl-shift-y": "layout.toggle:manager-pin"
+  }
+}

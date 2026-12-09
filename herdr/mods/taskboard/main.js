@@ -1,0 +1,535 @@
+// Taskboard: the owner's Backlog.md board inside the office layout, with workers, a reviewer and a manager.
+// The reviewer does every Agent Review round (manager/REVIEWER.md). The manager only handles Agent_Comms
+// (tools/comms_peek.py says when, manager/COMMS.md says how) and otherwise stays the owner's partner, so a finished
+// task no longer clears its context. Pool workers never see messages. Two parts, by props().part:
+//   "strip"  the slim bar over the office floor: Office / Board switch, what waits for the owner, reviewer and
+//            manager, and the Manager switch. Always shown, so it runs the automatic side while Manager is on:
+//              - hands out free Ready tasks to free pool workers (claim.py, then /clear and a one-line prompt),
+//              - gives the reviewer one Agent Review task per round (/clear, then "Review round: review TASK-n"),
+//              - gives the manager new Agent_Comms messages (/clear, then "Manager round: agent messages"),
+//                in parallel with the reviewer's round (only with Agent_Comms on),
+//              - moves a task the reviewer left in Agent Review to Waiting, so nothing hangs silently.
+//            Handing out and watching cost no tokens: only reviews and messages wake an agent.
+//   "board"  the agents (click: off -> pool -> reviewer -> manager -> off) and seven columns, To Do .. Done. Cards
+//            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (Obsidian, only with a
+//            vault), Done, Send back.
+// User values (paths, owner name, status names, vault, Agent_Comms) come from local.json (data.js loadConfig).
+// Without it both parts show "not configured" and run nothing.
+import { View, div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { props, run, shared, setShared, layout, watchFolder, nextCommand, setBadge, agents, panes, checking } from "herdr";
+import { planNames } from "./names.js";
+import {
+  columns, loadConfig, readTasks, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
+  assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
+  sendFresh, stamp, commsPrompt, commsPeek, configFrom,
+} from "./data.js";
+
+const C = {
+  bg: "#12161d", strip: "#161b24", card: "#1c2433", raised: "#253047", hover: "#222b3d", line: "#2c3548",
+  text: "#e7eef8", soft: "#c3ccda", muted: "#8b97aa", dim: "#5d6879", accent: "#e0a15a",
+  working: "#5ce08a", blocked: "#ffc14d", done: "#4fd6e8", idle: "#8b97aa", red: "#ef7a85",
+  mgr: "#b69cf0", mgrBg: "#241d36", rev: "#f08fc0", revBg: "#35202d", waitBg: "#2a2416", ownerBg: "#1d2a24",
+};
+const STATUS_COLOR = { working: C.working, blocked: C.blocked, done: C.done, idle: C.idle };
+const COL_COLOR = {
+  todo: C.muted, ready: C.accent, in_progress: C.working, agent_review: C.rev, owner_review: C.blocked,
+  waiting: C.blocked, done: C.done,
+};
+const PRIO_COLOR = { high: C.red, medium: C.accent, low: C.dim };
+const MONO = "Geist Mono";
+const SANS = "Geist";
+const STAGE = "office-stage"; // the stack in layouts/office-board.json: children "office-floor" and "taskboard"
+const AUTO = "taskboard.auto"; // shared: Manager on (hand-out, reviews, messages)
+const COUNTS = "taskboard.counts"; // shared: what the board part read last
+const REVIEWING = "taskboard.reviewing"; // shared: {id, at} the task the reviewer reviews now
+const MESSAGING = "taskboard.messaging"; // shared: {at} while the manager handles Agent_Comms messages
+const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the strip named after their task (names.js)
+const SAFETY_MS = 15000;
+const AUTO_MS = 5000;
+const COOL_MS = 90000; // a worker just sent a task is left alone this long, while its status catches up
+const GRACE_MS = 120000; // a reviewer or manager that never showed "working" counts as finished after this
+const COMMS_MS = 60000; // Agent_Comms is peeked this often (and when the folder changes)
+const COMMS_HOLD_MS = 30 * 60000; // a messages round that left its messages unseen isn't repeated for this long
+
+const findNode = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((f, c) => f ?? findNode(c, id), null);
+const mono = (size, color, text) => div().font_family(MONO).text_size(size).text_color(color).child(text);
+const dot = (color, size = 7) => div().w(size).h(size).flex_none().rounded(size).bg(color);
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+// a round is still on while its agent works, or hasn't started yet (within GRACE_MS)
+const stillOn = (r, list) => {
+  const a = list.find((x) => x.address === r.agent);
+  if (a?.status === "working" || a?.status === "blocked") { r.seenWorking = true; return true; }
+  return !!a && !r.seenWorking && Date.now() - r.at < GRACE_MS;
+};
+// `herdr-app check` draws the board from these instead of local.json and Backlog.md (neutral values)
+const SAMPLE_CFG = { owner_name: "Alex", board_dir: "C:/check/board", backlog_exe: "backlog", vault_dir: "C:/check/vault", agent_comms_dir: "C:/check/comms" };
+const SAMPLE_TASKS = [
+  { id: "TASK-1", title: "Sample to do", status: "To Do", priority: "low", labels: ["nice-to-have"] },
+  { id: "TASK-2", title: "Sample ready", status: "Ready for Agent", priority: "high", acceptanceCriteriaCount: 2, acceptanceCriteriaCompleted: 0 },
+  { id: "TASK-3", title: "Sample blocked", status: "Ready for Agent", isReady: false, dependencies: ["TASK-4"] },
+  { id: "TASK-4", title: "Sample in progress", status: "In Progress", assignees: ["@t1"], labels: ["rework"] },
+  { id: "TASK-5", title: "Sample agent review", status: "Agent Review", assignees: ["@t2"] },
+  { id: "TASK-6", title: "Sample owner review", status: "Alex Review", acceptanceCriteriaCount: 1, acceptanceCriteriaCompleted: 1 },
+  { id: "TASK-7", title: "Sample message", status: "Alex Review", labels: ["agent-comms"] },
+  { id: "TASK-8", title: "Sample waiting", status: "Waiting", assignees: ["@t3"] },
+  { id: "TASK-9", title: "Sample done", status: "Done", updatedAt: "2026-01-01 10:00" },
+];
+const oldest = (list) => list.slice().sort((a, b) => String(a.updatedAt ?? a.createdAt).localeCompare(String(b.updatedAt ?? b.createdAt)))[0];
+
+export default class Taskboard extends View {
+  init(_props, cx) {
+    this.part = _props?.part ?? props()?.part ?? "board";
+    this.cfg = null; // loadConfig(): {ok: true, ...} once read; {ok: false, why} when not configured
+    this.tasks = [];
+    this.problem = null;
+    this.note = null; // {text, bad, at}: the last action's outcome
+    this.busy = {}; // task id or agent -> true while an action runs
+    this.cooling = {}; // worker -> ms until it may get another task
+    this.when = null;
+    this.reading = false;
+    this.again = false;
+    this.lastRead = 0;
+    this.ticking = false;
+    this.review = null; // strip: the reviewer's round {id, at, agent, seenWorking}
+    this.round = null; // strip: the manager's messages round {files, at, agent, seenWorking}
+    this.comms = []; // strip: Agent_Comms files for the owner nobody handled yet
+    this.commsHold = 0; // strip: no messages round before this (ms)
+    if (checking()) { // draw the configured board from samples; run no programs, start no timers
+      this.cfg = configFrom(SAMPLE_CFG);
+      this.tasks = SAMPLE_TASKS;
+      this.comms = ["sample.md"];
+      return;
+    }
+    cx.spawn(async (cx) => {
+      this.cfg = await loadConfig();
+      cx.notify();
+      if (!this.cfg.ok) return; // not configured: run nothing
+      this.watch(cx);
+      this.refresh(cx);
+      if (this.part === "strip" && this.cfg.comms) { this.watchComms(cx); this.peekComms(cx); }
+    });
+    cx.timer.every(1000, (cx) => {
+      if (this.cfg?.ok && !this.reading && Date.now() - this.lastRead >= SAFETY_MS) this.refresh(cx);
+      cx.notify(); // agent statuses and the stack's active child come from Herdr: redraw to follow them
+    });
+    if (this.part === "strip") {
+      // a reload forgets the rounds; the reviewer's and manager's rules make a resend harmless
+      if (shared(REVIEWING)) setShared(REVIEWING, null);
+      if (shared(MESSAGING)) setShared(MESSAGING, null);
+      cx.timer.every(AUTO_MS, (cx) => this.autoTick(cx));
+      cx.timer.every(COMMS_MS, (cx) => this.peekComms(cx));
+    }
+    cx.spawn(async (cx) => {
+      for (;;) { this.command(String(await nextCommand()).replace(/^taskboard\./, ""), cx); cx.notify(); }
+    });
+  }
+
+  get ok() { return !!this.cfg?.ok; }
+
+  // ---- data ---------------------------------------------------------------------------------------------------
+
+  watch(cx) {
+    const dir = `${this.cfg.board}/backlog/tasks`;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        try { await watchFolder(dir); } catch { return; } // no folder: the safety read covers it
+        this.refresh(cx);
+      }
+    });
+  }
+
+  // Agent_Comms: the folder changes (sync) or the minute passes -> peek again (no tokens)
+  watchComms(cx) {
+    cx.spawn(async (cx) => {
+      for (;;) {
+        try { await watchFolder(this.cfg.comms); } catch { return; } // no folder: the timer covers it
+        this.peekComms(cx);
+      }
+    });
+  }
+
+  peekComms(cx) {
+    if (!this.ok || !this.cfg.comms || this.peeking) return;
+    this.peeking = true;
+    cx.spawn(async (cx) => {
+      try { this.comms = await commsPeek(this.cfg); } catch (e) { this.say(`Agent_Comms: ${e.message ?? e}`, true); }
+      this.peeking = false;
+      cx.notify();
+    });
+  }
+
+  refresh(cx) {
+    if (!this.ok) return;
+    if (this.reading) { this.again = true; return; }
+    this.reading = true;
+    this.again = false;
+    cx.spawn(async (cx) => {
+      try {
+        this.tasks = await readTasks(this.cfg);
+        this.problem = null;
+        this.when = new Date().toTimeString().slice(0, 5);
+      } catch (e) {
+        this.problem = String(e.message ?? e).slice(0, 200);
+      } finally {
+        this.reading = false;
+        this.lastRead = Date.now();
+      }
+      if (this.part === "board") this.share();
+      if (this.part === "strip") { this.badge(); if (!this.problem) this.nameAgents(); }
+      cx.notify();
+      if (this.again) this.refresh(cx);
+    });
+  }
+
+  count(key) { return this.ok ? this.tasks.filter((t) => isIn(this.cfg, t, key)).length : 0; }
+
+  share() {
+    const counts = { ready: this.tasks.filter((t) => isFree(this.cfg, t)).length, owner: this.count("owner_review"), waiting: this.count("waiting"), when: this.when, problem: this.problem };
+    if (JSON.stringify(counts) !== JSON.stringify(shared(COUNTS) ?? {})) setShared(COUNTS, counts);
+  }
+
+  // the taskbar badge: what waits for the owner
+  badge() {
+    const n = this.count("owner_review") + this.count("waiting");
+    if (n !== this.badged) { this.badged = n; setBadge(n ? String(n) : null); }
+  }
+
+  // strip only, after every board read (task files changed, or the safety read): each agent's pane is named after
+  // the task it holds and gets its old name back when it holds none, so claim, hand-in and release all follow.
+  // Runs with Manager off too.
+  nameAgents() {
+    try {
+      const before = shared(NAMES) ?? {};
+      const holding = [this.cfg.statuses.in_progress, this.cfg.statuses.waiting];
+      const { renames, records } = planNames(this.tasks, agents(), panes(), before, holding);
+      for (const r of renames) run("pane.rename", { pane: r.pane, name: r.name });
+      if (JSON.stringify(records) !== JSON.stringify(before)) setShared(NAMES, records);
+    } catch (e) {
+      this.say(`naming agents: ${e.message ?? e}`, true);
+    }
+  }
+
+  // ---- actions ------------------------------------------------------------------------------------------------
+
+  say(text, bad = false) { this.note = { text, bad, at: Date.now() }; }
+
+  // key: the status key to move to; label: what the note says instead of the status name
+  edit(cx, t, key, extra = [], label = null) {
+    if (this.busy[t.id]) return;
+    this.busy[t.id] = true;
+    cx.spawn(async (cx) => {
+      try { await moveTask(this.cfg, t.id, key, extra); this.say(`${t.id} → ${label ?? this.cfg.statuses[key]}`); } catch (e) { this.say(`${t.id}: ${e.message ?? e}`, true); }
+      delete this.busy[t.id];
+      this.refresh(cx);
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // claims taskId (or the next free task) for the first free pool worker, then sends it the prompt in a fresh
+  // context. A failed send gives the task back.
+  async handOut(cx, taskId) {
+    const free = available(agentList(this.cfg, this.tasks), this.cooling);
+    if (!free.length) { this.say("No free worker in the pool. Click agents above the columns to add them.", true); cx.notify(); return false; }
+    const agent = free[0].address;
+    this.busy[agent] = true;
+    if (taskId) this.busy[taskId] = true;
+    cx.notify();
+    let ok = false;
+    try {
+      const got = await claim(this.cfg, agent, taskId);
+      if (!got.ok) {
+        this.say(got.code === 3 ? (taskId ? `${taskId} is no longer free.` : `Nothing free in ${this.cfg.statuses.ready}.`) : `claim failed: ${got.line}`, got.code !== 3);
+      } else {
+        try {
+          await sendFresh(agent, workerPrompt(got.id, agent, this.cfg));
+          this.cooling[agent] = Date.now() + COOL_MS;
+          this.say(`${got.id} → @${agent}`);
+          ok = true;
+        } catch (e) {
+          await release(this.cfg, agent, got.id);
+          this.say(`Couldn't reach ${agent} (${e.message ?? e}); ${got.id} is back in ${this.cfg.statuses.ready}.`, true);
+        }
+      }
+    } catch (e) {
+      this.say(`hand-out failed: ${e.message ?? e}`, true);
+    }
+    delete this.busy[agent];
+    if (taskId) delete this.busy[taskId];
+    this.refresh(cx);
+    cx.notify();
+    return ok;
+  }
+
+  // the strip's job while Manager is on: follow the running rounds, start the next ones, hand out work
+  autoTick(cx) {
+    if (!shared(AUTO) || this.ticking || !this.ok || this.problem) return;
+    this.ticking = true;
+    cx.spawn(async (cx) => {
+      try {
+        await this.followRounds(cx);
+        await this.startRounds(cx);
+        if (this.tasks.some((t) => isFree(this.cfg, t)) && available(agentList(this.cfg, this.tasks), this.cooling).length) await this.handOut(cx);
+      } catch (e) {
+        this.say(`manager: ${e.message ?? e}`, true);
+      } finally {
+        this.ticking = false;
+        cx.notify();
+      }
+    });
+  }
+
+  async followRounds(cx) {
+    const list = agentList(this.cfg, this.tasks);
+    const m = this.round;
+    if (m && !stillOn(m, list)) { // done when the messages it was sent for are no longer new
+      const now = await commsPeek(this.cfg);
+      const left = now.filter((f) => m.files.includes(f));
+      if (left.length) { this.commsHold = Date.now() + COMMS_HOLD_MS; this.say(`The manager left ${left.length} message(s) unhandled; check its tab.`, true); }
+      this.comms = now;
+      this.round = null;
+      setShared(MESSAGING, null);
+    }
+    const r = this.review;
+    if (r && !stillOn(r, list)) { // the reviewer is gone or finished its round: the task must have left Agent Review
+      const t = this.tasks.find((x) => x.id === r.id);
+      if (t && isIn(this.cfg, t, "agent_review") && !this.reading) {
+        await moveTask(this.cfg, t.id, "waiting", ["--append-notes", `The reviewer (@${r.agent}) ended its round on ${stamp()} without moving this task; check its tab.`]);
+        this.say(`${t.id}: the reviewer left it in review → ${this.cfg.statuses.waiting}`, true);
+        this.refresh(cx);
+      }
+      this.review = null;
+      setShared(REVIEWING, null);
+    }
+  }
+
+  // one round per agent at a time: the manager takes new messages, the reviewer the oldest Agent Review task
+  async startRounds(cx) {
+    const list = agentList(this.cfg, this.tasks);
+    const m = this.cfg.comms && !this.round && managerFree(list);
+    if (m && this.comms.length && Date.now() >= this.commsHold) {
+      await sendFresh(m.address, commsPrompt(this.comms.length, this.cfg));
+      this.round = { files: this.comms.slice(), at: Date.now(), agent: m.address, seenWorking: false };
+      setShared(MESSAGING, { at: Date.now() });
+      this.say(`${plural(this.comms.length, "message")} → manager @${m.address}`);
+      cx.notify();
+    }
+    const rv = !this.review && reviewerFree(list);
+    const t = rv && oldest(this.tasks.filter((x) => isIn(this.cfg, x, "agent_review")));
+    if (!t) return;
+    await sendFresh(rv.address, reviewerPrompt(t.id, assignee(t), this.cfg));
+    this.review = { id: t.id, at: Date.now(), agent: rv.address, seenWorking: false };
+    setShared(REVIEWING, { id: t.id, at: Date.now() });
+    this.say(`${t.id} → reviewer @${rv.address}`);
+    cx.notify();
+  }
+
+  setRole(cx, a, list) {
+    if (this.busy[a.address]) return;
+    this.busy[a.address] = true;
+    cx.spawn(async (cx) => {
+      const r = await cycleRole(a, list);
+      if (r.code !== 0) this.say(`hc label ${a.address}: ${(r.stderr || r.stdout).trim()}`, true);
+      delete this.busy[a.address];
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  goTo(address) { run("agent.focus", { terminal: address }); }
+
+  show(child) { run("layout.select", { stack: STAGE, child }); }
+
+  command(c, cx) {
+    if (c === "board") this.show("taskboard");
+    else if (c === "office") this.show("office-floor");
+    else if (c === "toggle") this.show(this.stageActive() === "taskboard" ? "office-floor" : "taskboard");
+    else if (c === "auto") { if (this.ok) setShared(AUTO, !shared(AUTO)); }
+    else if (c === "refresh" && this.ok) this.refresh(cx);
+    else if (c === "handout" && this.part === "board" && this.ok) cx.spawn(async (cx) => { await this.handOut(cx); });
+  }
+
+  stageActive() { return findNode(layout(), STAGE)?.active ?? "office-floor"; }
+
+  // ---- drawing ------------------------------------------------------------------------------------------------
+
+  render() {
+    if (this.cfg && !this.cfg.ok) return this.part === "strip" ? this.unconfiguredStrip() : this.unconfiguredBoard();
+    return this.part === "strip" ? this.strip() : this.board();
+  }
+
+  unconfiguredStrip() {
+    return h_flex().id("tb-strip").size_full().px(8).gap(10).items_center().bg(C.strip).border_b(1).border_color(C.line)
+      .child(dot(C.blocked, 6))
+      .child(mono(11, C.blocked, "Taskboard not configured, run install.py"))
+      .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11).text_color(C.dim).child(this.cfg.why));
+  }
+
+  unconfiguredBoard() {
+    return v_flex().id("tb-board").size_full().bg(C.bg).px(14).py(14).gap(8)
+      .child(div().font_family(SANS).text_size(15).text_color(C.text).child("Taskboard not configured"))
+      .child(div().font_family(SANS).text_size(12).text_color(C.soft)
+        .child("Run install.py from the agent board kit: it writes local.json beside this mod with the board folder, the Backlog.md program and the owner's name."))
+      .child(mono(11, C.dim, this.cfg.why));
+  }
+
+  btn(id, label, kind, onClick, disabled = false) {
+    const [bg, fg, border] = kind === "go" ? [C.accent, "#1a1206", C.accent] : kind === "on" ? [C.working, "#08180f", C.working]
+      : kind === "ok" ? [C.working, "#08180f", C.working] : [C.raised, C.text, C.line];
+    return div().id(id).flex_none().px(8).py(2).rounded(5).bg(bg).border(1).border_color(border).text_color(fg)
+      .font_family(SANS).text_size(12).when(disabled, (el) => el.opacity(0.4))
+      .when(!disabled, (el) => el.cursor_pointer().hover((st) => st.opacity(0.85))
+        .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }))
+      .child(label);
+  }
+
+  noteLine(el) {
+    return el.when(!!this.note && Date.now() - this.note.at < 20000, (e) => e.child(mono(11, this.note.bad ? C.red : C.working, this.note.text.slice(0, 90))));
+  }
+
+  strip() {
+    const ok = this.ok;
+    const counts = shared(COUNTS) ?? {};
+    const ready = counts.ready ?? (ok ? this.tasks.filter((t) => isFree(this.cfg, t)).length : 0);
+    const owner = counts.owner ?? this.count("owner_review");
+    const waiting = counts.waiting ?? this.count("waiting");
+    const active = this.stageActive();
+    const auto = Boolean(shared(AUTO));
+    const list = ok ? agentList(this.cfg, this.tasks) : [];
+    const pool = list.filter((a) => a.role === "pool");
+    const freeN = available(pool, this.cooling).length;
+    const m = manager(list);
+    const rv = reviewer(list);
+    const reviewing = shared(REVIEWING);
+    const messaging = shared(MESSAGING);
+    const comms = ok && !!this.cfg.comms;
+    const tab = (id, label, on, extra) => h_flex().id(`tb-${id}`).h_full().flex_none().px(10).gap(6).items_center().relative()
+      .cursor_pointer().font_family(SANS).text_size(12).text_color(on ? C.text : C.muted).hover((st) => st.text_color(C.text))
+      .on_click(() => this.show(id))
+      .child(div().child(label))
+      .children(extra)
+      .child(div().absolute().bottom(0).left(6).right(6).h(2).rounded(1).bg(on ? C.accent : "#00000000"));
+    const problem = this.problem ?? counts.problem;
+    const pill = (n, text, color) => h_flex().gap(5).items_center().child(dot(color, 6)).child(mono(11, color, `${n} ${text}`));
+    return this.noteLine(h_flex().id("tb-strip").size_full().px(8).gap(10).items_center().bg(C.strip).border_b(1).border_color(C.line)
+      .child(tab("office-floor", "◫ Office", active !== "taskboard", []))
+      .child(tab("taskboard", "▦ Board", active === "taskboard",
+        ready ? [div().px(5).rounded(8).bg(C.accent).text_color("#1a1206").text_size(10).font_weight(700).child(`${ready} ready`)] : []))
+      .child(div().w(1).h(14).bg(C.line))
+      .when(owner > 0, (el) => el.child(pill(owner, "for your review", C.blocked)))
+      .when(waiting > 0, (el) => el.child(pill(waiting, "waiting on you", C.blocked)))
+      .when(comms && this.comms.length > 0, (el) => el.child(pill(this.comms.length, `new Agent_Comms ${this.comms.length === 1 ? "message" : "messages"}`, C.mgr)))
+      .child(div().flex_1())
+      .when(!!problem, (el) => el.child(mono(11, C.red, `backlog: ${String(problem).slice(0, 70)}`))))
+      .child(mono(11, rv ? C.rev : C.dim, rv ? `reviewer @${rv.address}${reviewing?.id ? ` · reviewing ${reviewing.id}` : ` · ${rv.status}`}` : "no reviewer"))
+      .child(mono(11, m ? C.mgr : C.dim, m ? `manager @${m.address}${messaging ? " · reading messages" : ` · ${m.status}`}` : "no manager"))
+      .child(mono(11, C.dim, pool.length ? `pool ${freeN}/${pool.length} free` : "pool empty"))
+      .child(this.btn("tb-auto", auto ? "Manager: on" : "Manager: off", auto ? "on" : "plain", () => setShared(AUTO, !auto), !ok));
+  }
+
+  agentChip(a, list) {
+    const color = STATUS_COLOR[a.status] ?? C.dim;
+    const isMgr = a.role === "manager";
+    const isRev = a.role === "reviewer";
+    const tag = isMgr ? "manager" : isRev ? "reviewer" : a.holds ?? (a.role === "pool" ? "pool" : "+ role");
+    return h_flex().id(`ag-${a.address}`).flex_none().gap(6).px(8).py(3).rounded(6).items_center().cursor_pointer()
+      .border(1).border_color(isMgr ? C.mgr : isRev ? C.rev : a.role === "pool" ? C.accent : C.line)
+      .bg(isMgr ? C.mgrBg : isRev ? C.revBg : a.role === "pool" ? "#2a2214" : "#00000000")
+      .hover((st) => st.bg(C.hover)).when(!!this.busy[a.address], (el) => el.opacity(0.5))
+      .on_click((_e, cx) => this.setRole(cx, a, list))
+      .child(dot(color))
+      .child(mono(11, C.text, a.address))
+      .child(mono(11, C.muted, a.tab ?? ""))
+      .child(mono(10, isMgr ? C.mgr : isRev ? C.rev : a.holds ? C.working : a.role === "pool" ? C.accent : C.dim, tag));
+  }
+
+  card(t, agents, reviewing) {
+    const cfg = this.cfg;
+    const S = cfg.statuses;
+    const owner = cfg.owner;
+    const is = (key) => isIn(cfg, t, key);
+    const who = assignee(t);
+    const agent = who ? agents.find((a) => a.address === who) : null;
+    const busy = this.busy[t.id];
+    const facts = [];
+    if (t.priority) facts.push(h_flex().gap(4).items_center().child(dot(PRIO_COLOR[t.priority] ?? C.dim, 6)).child(mono(10, C.muted, t.priority)));
+    if (t.acceptanceCriteriaCount) facts.push(mono(10, t.acceptanceCriteriaCompleted === t.acceptanceCriteriaCount ? C.working : C.muted, `AC ${t.acceptanceCriteriaCompleted}/${t.acceptanceCriteriaCount}`));
+    if (t.isReady === false) facts.push(mono(10, C.red, `blocked by ${(t.dependencies ?? []).join(", ")}`));
+    const LABEL_LOOK = { rework: ["#3b1d24", C.red], "nice-to-have": ["#152a40", "#6fb3f2"], "agent-comms": [C.mgrBg, C.mgr] }; // nice-to-have: filed by an agent, waits for the owner
+    for (const l of t.labels ?? []) { const [lb, lf] = LABEL_LOOK[l] ?? [C.raised, C.soft]; facts.push(div().px(5).rounded(3).bg(lb).font_family(SANS).text_size(10).text_color(lf).child(l)); }
+    if (is("agent_review")) facts.push(mono(10, C.rev, reviewing?.id === t.id ? "reviewer reviewing…" : reviewer(agents) ? "queued for the reviewer" : "no reviewer: give an agent the role"));
+
+    const note = reviewNote(cfg, t.id);
+    const actions = [];
+    if (busy) actions.push(mono(11, C.muted, "…"));
+    else if (is("todo")) actions.push(this.btn(`rd-${t.id}`, `→ ${S.ready}`, "plain", (cx) => this.edit(cx, t, "ready")));
+    else if (is("ready")) {
+      actions.push(this.btn(`ho-${t.id}`, "Hand out", "go", (cx) => cx.spawn(async (cx) => { await this.handOut(cx, t.id); }), !isFree(cfg, t)));
+      actions.push(this.btn(`td-${t.id}`, `← ${S.todo}`, "plain", (cx) => this.edit(cx, t, "todo")));
+    } else if (is("owner_review") && (t.labels ?? []).includes("agent-comms")) {
+      actions.push(this.btn(`ok-${t.id}`, "Seen ✓", "ok", (cx) => this.edit(cx, t, "done", ["--append-notes", `Seen by ${owner} on ${stamp()}.`])));
+    } else if (is("owner_review")) {
+      if (note) {
+        actions.push(this.btn(`rv-${t.id}`, "Open review", "go", (cx) => cx.spawn(async () => {
+          const r = await openInObsidian(note);
+          if (r.code > 1) this.say(`couldn't open the review (${r.code})`, true); // explorer.exe exits 1 even when it opened
+        })));
+      }
+      actions.push(this.btn(`ok-${t.id}`, `${S.done} ✓`, "ok", (cx) => this.edit(cx, t, "done", ["--remove-label", "rework", "--append-notes", `Approved by ${owner} on ${stamp()}.`])));
+      const where = note ? `the "${owner} feedback" section in [[${t.id} review]] and ` : "";
+      actions.push(this.btn(`sb-${t.id}`, "Send back", "plain", (cx) => this.edit(cx, t, "ready",
+        ["-a", "", "--add-label", "rework", "--append-notes", `Review findings (${owner}, ${stamp()}): sent back by ${owner}. Read ${where}the latest notes here; ask with -s "${S.waiting}" if it is unclear.`], "sent back")));
+    }
+    if (agent && (is("in_progress") || is("waiting"))) actions.push(this.btn(`go-${t.id}`, "Go to agent", "plain", () => this.goTo(agent.address)));
+
+    const bg = is("waiting") ? C.waitBg : is("owner_review") ? C.ownerBg : C.card;
+    return v_flex().id(`card-${t.id}`).w_full().flex_none().gap(5).px(10).py(8).rounded(6)
+      .bg(bg).border(1).border_color(agent?.status === "blocked" ? C.blocked : C.line)
+      .child(h_flex().w_full().gap(6).items_center()
+        .child(mono(11, C.dim, t.id))
+        .child(div().flex_1())
+        .when(!!who, (el) => el.child(h_flex().gap(5).items_center()
+          .when(!!agent, (e) => e.child(dot(STATUS_COLOR[agent.status] ?? C.dim, 6)))
+          .child(mono(11, agent ? C.soft : C.muted, `@${who}`))
+          .when(agent?.status === "blocked", (e) => e.child(mono(10, C.blocked, "asks you"))))))
+      .child(div().font_family(SANS).text_size(13).text_color(C.text).child(t.title))
+      .when(facts.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).items_center().children(facts)))
+      .when(actions.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(actions)));
+  }
+
+  board() {
+    const ok = this.ok;
+    const agents = ok ? agentList(this.cfg, this.tasks) : [];
+    const freeTasks = ok ? this.tasks.filter((t) => isFree(this.cfg, t)) : [];
+    const freeAgents = available(agents, this.cooling);
+    const reviewing = shared(REVIEWING);
+    const column = ([key, status, label]) => {
+      const list = sortTasks(this.tasks.filter((t) => t.status === status), key);
+      const total = this.count(key);
+      return v_flex().id(`col-${key}`).flex_1().min_w(0).min_h(0).gap(8)
+        .child(h_flex().w_full().h(22).flex_none().gap(7).items_center()
+          .child(dot(COL_COLOR[key]))
+          .child(mono(11, key === "ready" || key === "owner_review" ? COL_COLOR[key] : C.muted, label))
+          .child(div().px(5).rounded(8).bg(C.raised).font_family(MONO).text_size(10).text_color(C.muted)
+            .child(key === "done" && total > list.length ? `${list.length} of ${total}` : String(total))))
+        .child(v_flex().id(`list-${key}`).w_full().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
+          .children(list.map((t) => this.card(t, agents, reviewing)))
+          .when(!list.length, (el) => el.child(div().py(14).w_full().flex().justify_center().font_family(SANS).text_size(12).text_color(C.dim)
+            .child(key === "ready" ? "Move tasks here for agents." : "—"))));
+    };
+    return v_flex().id("tb-board").size_full().bg(C.bg).px(14).pt(10).pb(8).gap(10)
+      .child(h_flex().w_full().flex_none().gap(6).items_center()
+        .child(mono(10, C.dim, "AGENTS"))
+        .child(h_flex().id("tb-agents").flex_1().min_w(0).gap(6).overflow_x_scrollbar()
+          .children(agents.map((a) => this.agentChip(a, agents)))
+          .when(!agents.length, (el) => el.child(mono(11, C.dim, "no agents running"))))
+        .child(mono(10, C.dim, "click: pool → reviewer → manager → off"))
+        .child(this.btn("tb-next", `Hand out next${freeTasks.length ? ` (${freeTasks.length})` : ""}`, "go",
+          (cx) => cx.spawn(async (cx) => { await this.handOut(cx); }), !freeTasks.length || !freeAgents.length)))
+      .when(!!this.problem, (el) => el.child(mono(11, C.red, `backlog: ${this.problem}`)))
+      .when(!!this.note && Date.now() - this.note.at < 20000, (el) => el.child(mono(11, this.note.bad ? C.red : C.working, this.note.text)))
+      // a plain flex row: h_flex centres its children, which would shrink each column to its header
+      .child(div().w_full().flex_1().min_h(0).flex().flex_row().gap(10).children(ok ? columns(this.cfg).map(column) : []));
+  }
+}

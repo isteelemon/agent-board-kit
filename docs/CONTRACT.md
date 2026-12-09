@@ -123,7 +123,12 @@ Both are off unless set in the config.
   install.py" state. It never falls back to anyone's real paths.
 - No user names, paths or company names in mod code. Texts that name the owner use `owner_name` (e.g.
   "Approved by `<owner_name>`", "`<owner_name>` feedback"); status names come from `statuses`.
-- `local.json` is never part of the kit repo or the zip.
+- `local.json` is never part of the kit repo or the zip (`herdr/mods/.gitignore`).
+- Of the own mods only `taskboard` reads a `local.json` (required keys: `owner_name`, `board_dir`,
+  `backlog_exe`). `manager-pin` and `transcript` hold no user values (the role label is the board's, the
+  session files are Claude Code's under `~/.claude`), so they need none and ignore one if install.py writes it.
+- The taskboard opens a review note at `<vault_dir>/<vault_backlog_folder>/Reviews/<TASK-n> review.md`
+  (only with a vault); the reviewer's role file writes it there.
 
 ## 6. Templates
 
