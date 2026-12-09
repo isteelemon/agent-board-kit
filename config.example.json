@@ -11,6 +11,7 @@
   "vault_backlog_folder": "Backlog",
   "agent_comms_dir": null,
   "agent_comms_project_dirs": null,
+  "obsidian_exe": null,
   "statuses": {
     "todo": "To Do",
     "ready": "Ready for Agent",

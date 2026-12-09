@@ -85,6 +85,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `vault_backlog_folder` | string | folder in the vault for the board mirror | default `"Backlog"` |
 | `agent_comms_dir` | path or null | shared Agent_Comms folder; null = off | `null` |
 | `agent_comms_project_dirs` | list of paths or null | the Agent_Comms hook runs only in sessions started in (or below) these folders; null = every session | default `null` |
+| `obsidian_exe` | path or null | Obsidian program the taskboard's "Open review" starts on Windows; null = the standard per-user install (`~/AppData/Local/Programs/Obsidian/Obsidian.exe`). macOS/Linux use `open`/`xdg-open` | default `null` |
 | `statuses` | object | board column names, keys below | |
 
 `statuses` keys and defaults: `todo` "To Do", `ready` "Ready for Agent", `in_progress` "In Progress",
@@ -226,6 +227,10 @@ repo has a PR review skill, the reviewer uses it". Examples use neutral values (
 - No remote, no push. A ticket touches only the paths it owns; shared files (this contract,
   `config.example.json`) change only as described at the top.
 - A ticket that depends on another starts after that one is Done and merged into local `main`.
+- **Merging:** a ticket never merges its own branch. Ticket F (TASK-27) merges the branches of tickets A–E
+  (TASK-22 to TASK-26) into local `main`, with the owner's Done as approval, and carries over the live mod
+  edits made after the kit copies were taken. A later kit ticket is merged by the ticket that installs it
+  into the owner's setup.
 - The owner's live setup keeps working throughout. Switching it to the kit is its own ticket, at the end,
   with the owner's own config (their `owner_review` status keeps its current name).
 - Python: 3.12, stdlib only. Shell: bash (Git Bash on Windows). Line endings LF (`.gitattributes`).

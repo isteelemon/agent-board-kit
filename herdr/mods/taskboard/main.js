@@ -471,9 +471,10 @@ export default class Taskboard extends View {
       actions.push(this.btn(`ok-${t.id}`, "Seen ✓", "ok", (cx) => this.edit(cx, t, "done", ["--append-notes", `Seen by ${owner} on ${stamp()}.`])));
     } else if (is("owner_review")) {
       if (note) {
-        actions.push(this.btn(`rv-${t.id}`, "Open review", "go", (cx) => cx.spawn(async () => {
-          const r = await openInObsidian(note);
-          if (r.code > 1) this.say(`couldn't open the review (${r.code})`, true); // explorer.exe exits 1 even when it opened
+        actions.push(this.btn(`rv-${t.id}`, "Open review", "go", (cx) => cx.spawn(async (cx) => {
+          const r = await openInObsidian(cfg, note);
+          this.say(r.ok ? `${t.id} review → Obsidian` : `${t.id}: ${r.why}`, !r.ok);
+          cx.notify();
         })));
       }
       actions.push(this.btn(`ok-${t.id}`, `${S.done} ✓`, "ok", (cx) => this.edit(cx, t, "done", ["--remove-label", "rework", "--append-notes", `Approved by ${owner} on ${stamp()}.`])));

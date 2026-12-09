@@ -55,6 +55,7 @@ export function configFrom(cfg, path = "local.json") {
     vault: dir(cfg.vault_dir), // null: no vault (no "Open review")
     vaultFolder: str(cfg.vault_backlog_folder)?.replace(/^\/+|\/+$/g, "") ?? "Backlog",
     comms: dir(cfg.agent_comms_dir), // null: Agent_Comms off (no peek, no messages round, no count)
+    obsidian: str(cfg.obsidian_exe), // null: Windows uses the standard per-user install path (openInObsidian)
     statuses,
   };
 }
@@ -113,12 +114,33 @@ export async function commsPeek(cfg) {
 // the reviewer's note for a task; null without a vault
 export const reviewNote = (cfg, id) => (cfg.vault ? `${cfg.vault}/${cfg.vaultFolder}/Reviews/${id} review.md` : null);
 
-// opens a vault note in Obsidian (the OS hands the obsidian:// URI to the registered app)
-export function openInObsidian(path) {
+const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
+
+// Opens a vault note in Obsidian. Resolves to { ok } or { ok: false, why } (note missing, launch failed).
+// Windows: not via explorer.exe, which can open the Documents folder (e.g. under OneDrive) instead of handing the
+// obsidian:// URI on. Obsidian.exe itself takes the URI; it is started through PowerShell's Start-Process so it runs
+// detached (exec waits for the program to end, and a cold-started Obsidian would keep it waiting until the timeout).
+// The exe is `obsidian_exe` from local.json, else the standard per-user install path.
+// macOS / Linux: `open` / `xdg-open` hand the URI to the registered app.
+export async function openInObsidian(cfg, path) {
+  let text;
+  try { text = await readTextFile(path); } catch { text = ""; } // unreadable (e.g. over 1 MiB) still counts as there
+  if (text === null) return { ok: false, why: `no review note (${path.split("/").slice(-2).join("/")})` };
   const windows = /^[A-Za-z]:/.test(home());
   const uri = `obsidian://open?path=${encodeURIComponent(windows ? path.replace(/\//g, "\\") : path)}`;
-  if (windows) return exec("explorer.exe", [uri]);
-  return exec(/^\/Users\//.test(home()) ? "open" : "xdg-open", [uri]);
+  let r;
+  try {
+    if (windows) {
+      const exe = cfg.obsidian ?? `${home().replace(/\\/g, "/")}/AppData/Local/Programs/Obsidian/Obsidian.exe`;
+      // the error text goes out as UTF-8 bytes: PowerShell would write it in the OEM codepage (umlauts garbled)
+      const script = `try { Start-Process -FilePath ${psQuote(exe.replace(/\//g, "\\"))} -ArgumentList ${psQuote(uri)} -ErrorAction Stop }` +
+        ` catch { $b = [Text.Encoding]::UTF8.GetBytes($_.Exception.Message); [Console]::OpenStandardError().Write($b, 0, $b.Length); exit 2 }`;
+      r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { timeout: 20000 });
+    } else {
+      r = await exec(/^\/Users\//.test(home()) ? "open" : "xdg-open", [uri], { timeout: 20000 });
+    }
+  } catch (e) { return { ok: false, why: `${e.message ?? e}` }; }
+  return r.code === 0 ? { ok: true } : { ok: false, why: lastLine(r.stderr || r.stdout) || `exit ${r.code}` };
 }
 
 // ---- the board's view of tasks -------------------------------------------------------------------------------
