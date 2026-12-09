@@ -117,7 +117,7 @@ export const reviewNote = (cfg, id) => (cfg.vault ? `${cfg.vault}/${cfg.vaultFol
 const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
 // Opens a vault note in Obsidian. Resolves to { ok } or { ok: false, why } (note missing, launch failed).
-// Windows: not via explorer.exe, which can open the Documents folder (e.g. under OneDrive) instead of handing the
+// Windows: not via explorer.exe, which can open the Documents folder instead of handing the
 // obsidian:// URI on. Obsidian.exe itself takes the URI; it is started through PowerShell's Start-Process so it runs
 // detached (exec waits for the program to end, and a cold-started Obsidian would keep it waiting until the timeout).
 // The exe is `obsidian_exe` from local.json, else the standard per-user install path.
