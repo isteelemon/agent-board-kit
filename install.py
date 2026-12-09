@@ -395,6 +395,7 @@ def plan_settings(plan: Plan, values: dict, flags: dict, installed_hooks: set[st
     kit_hooks = {p.name for p in (KIT / "claude" / "hooks").glob("*.sh")}
     for event, groups in kit.get("hooks", {}).items():
         for group in groups:
+            home = None  # the kit's group, appended as its own group once it gets a hook
             for h in group.get("hooks", []):
                 cmd = h.get("command", "")
                 script = hook_script(cmd)
@@ -416,8 +417,6 @@ def plan_settings(plan: Plan, values: dict, flags: dict, installed_hooks: set[st
                     plan.warn("hook", f"{event} {script}", "a hook for this script exists with another command; "
                                                            "left as it is, remove it and re-run to take the kit's")
                     continue
-                matcher = group.get("matcher")
-                home = next((g for g in hooks.get(event, []) if g.get("matcher") == matcher), None)
                 if home is None:
                     home = {k: v for k, v in group.items() if k != "hooks"} | {"hooks": []}
                     hooks.setdefault(event, []).append(home)
@@ -795,7 +794,10 @@ def build_uninstall(args, paths: Paths) -> Plan:
         if "hooks" in doc and not hooks:
             del doc["hooks"]
         settings_data = dumps(doc, crlf=b"\r\n" in raw)
-        if settings_data != raw:
+        if not doc:
+            plan.say("remove", settings, "only the kit's hook entries were in it")
+            plan.steps.append(lambda settings=settings: settings.unlink())
+        elif settings_data != raw:
             plan.say("merge", settings, "kit hook entries removed")
             plan.steps.append(lambda settings=settings, settings_data=settings_data:
                               settings.write_bytes(settings_data))
@@ -811,8 +813,12 @@ def build_uninstall(args, paths: Paths) -> Plan:
             nl = "\r\n" if "\r\n" in text else "\n"
             head, tail = text[:s].rstrip("\r\n"), text[end:]
             new = head + (nl + (nl if tail else "") if head else "") + tail
-            plan.say("merge", md, "board section removed")
-            plan.steps.append(lambda md=md, new=new: md.write_bytes(new.encode("utf-8")))
+            if not new.strip():
+                plan.say("remove", md, "only the board section was in it")
+                plan.steps.append(lambda md=md: md.unlink())
+            else:
+                plan.say("merge", md, "board section removed")
+                plan.steps.append(lambda md=md, new=new: md.write_bytes(new.encode("utf-8")))
 
     task = manifest.get("scheduled_task")
     if task and not plan.test_home and os.name == "nt" and task_exists(task):
