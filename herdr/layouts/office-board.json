@@ -44,9 +44,12 @@
                 "mod": "usage-clock"
               },
               "size": {
-                "px": 280
+                "px": 180
               },
-              "background": "#0e131a"
+              "background": "#0e131a",
+              "min": 24,
+              "max": 360,
+              "resizable": true
             },
             {
               "id": "office-floor-col",
@@ -105,7 +108,11 @@
           "size": {
             "weight": 0.8999999761581421
           },
-          "resizable": false
+          "resizable": false,
+          "divider": {
+            "width": 4,
+            "color": "#12161d"
+          }
         },
         {
           "id": "office-lower",

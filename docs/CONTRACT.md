@@ -363,14 +363,15 @@ The data is Claude Code's statusLine `rate_limits`, which a Team login gets afte
   A payload without `rate_limits` writes nothing; a window missing on its own keeps its last value. All agents
   share one account, last write wins. It prints one footer line, `context: N% | 5h N% | 7d N%`.
   `AGENT_BOARD_USAGE_FILE` overrides the output path (tests).
-- **Pane** (`herdr/mods/usage-clock`, its own pane beside the work area in `layouts/office-board.json`, block
-  `usage-clock`, 280 px; not part of the office floor). It reads `<board_dir>/usage/usage.json` every 15 s through
+- **Pane** (`herdr/mods/usage-clock`, its own pane at the top left of `layouts/office-board.json`, block
+  `usage-clock` in the top row beside the floor, 180 px wide by default, resizable by its divider between 24 and
+  360 px; 24 px is the collapsed state, dragged shut; not part of the office floor). It reads `<board_dir>/usage/usage.json` every 15 s through
   its `local.json`'s `board_dir`; no clock without the file or with `usage_clock: false`. Its `usage.js` is the
   pure helper (`parseUsage`, `usageView`, `levelOf`); mods cannot import each other's files, so it is not shared.
   - **Dial:** a ring of 20 dots filling with the 5h used %, green < 50, yellow < 80, red >= 80, the % in its middle.
   - **Next-shift neon sign:** "NEXT SHIFT" over the local time the 5h window resets (the next window starts), and
-    "Week N%" under it. A pink tube with a glow ring, the time in cyan. Dial and sign sit side by side in flow
-    boxes, so the text can't overlap.
+    "Week N%" under it. A pink tube with a glow ring, the time in cyan. The dial sits above the sign, both in
+    flow boxes, so the text can't overlap.
   - **No fresh data** (`written_at` older than 120 s, i.e. no board agent running): everything greys out and the
     sign's label reads "as of HH:MM" (the write time). A window whose `resets_at` has passed shows "–".
   - No data at all: the pane says that board agents write it while they run.

@@ -7,7 +7,7 @@
 // - Without fresh data (no board agent running) everything greys out and the label reads "as of HH:MM".
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex } from "gpui-base";
 import { theme, readTextFile, appHome } from "herdr";
 import { parseUsage, usageView, GREY } from "./usage.js";
 
@@ -68,6 +68,6 @@ export default class UsageClock extends View {
     const ring = v_flex().p(4).rounded(11).border(1).border_color(glow).child(sign);
 
     return v_flex().id("uc-root").size_full().bg(t.background).items_center().justify_center()
-      .child(h_flex().gap(12).items_center().child(dial).child(ring));
+      .child(v_flex().gap(10).items_center().child(dial).child(ring));
   }
 }
