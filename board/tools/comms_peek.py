@@ -7,7 +7,7 @@ The herdr board runs this to decide when to start a manager "messages" round. It
 ~/.claude/hooks/agent-comms-check.sh (keep them in step): a file named YYYY-MM-DD_HHMM_<from>-to-<to>_<topic>.md
 is for the owner when <to> is owner_short, contains it (a+<owner_short>) or is all, it isn't the owner's own,
 it isn't in the seen list, and no <owner_short>-to-* message names it (answered from another session). The
-manager's secretary takes them with the hook script.
+manager takes them with the hook script.
 
 Config: ~/.agent-board/config.json ($AGENT_BOARD_CONFIG overrides): owner_short, agent_comms_dir (null = off).
 Seen list: agent-comms-seen.txt next to the config file (~/.agent-board/ by default), the same file the hook

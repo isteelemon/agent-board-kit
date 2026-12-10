@@ -78,7 +78,7 @@ Hand your agent this section, or say "install the agent board kit in <folder> fo
 - Board: creates the board with `backlog init` and the seven statuses if the board folder has none (an
   existing board keeps its `config.yml`; missing statuses are reported), copies the tools to `<board>/tools/`
   and renders the role files to `<board>/manager/`. Sets `BACKLOG_CWD` to the board if it is unset.
-- Claude Code: copies the hooks to `~/.claude/hooks/`, renders `~/.claude/agents/secretary.md`, adds the hook
+- Claude Code: copies the hooks to `~/.claude/hooks/`, adds the hook
   entries to `~/.claude/settings.json` and the board section to `~/.claude/CLAUDE.md` between
   `<!-- agent-board:start -->` and `<!-- agent-board:end -->`.
 - Your answers go to `~/.agent-board/config.json`; what the kit wrote is recorded in
