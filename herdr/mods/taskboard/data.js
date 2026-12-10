@@ -172,7 +172,8 @@ export async function browserState(cfg) {
 }
 
 const hcJson = async (args) => {
-  const r = await hc([...args, "--json"]);
+  // --json right after the subcommand: after "--" it would go to the started program (hc run ... -- backlog ...)
+  const r = await hc([args[0], "--json", ...args.slice(1)]);
   let j = null; // hc writes its error object ({"error": {...}}) to stderr
   for (const s of [r.stdout, r.stderr]) { try { j = JSON.parse(s); break; } catch { /* not JSON */ } }
   return { code: r.code, j, line: j?.error?.message ?? lastLine(r.stderr || r.stdout) };
