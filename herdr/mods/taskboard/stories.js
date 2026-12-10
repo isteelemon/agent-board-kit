@@ -82,3 +82,39 @@ export function storyFolders(tasks, doneStatus, order = []) {
   none.sort(byStatus);
   return { folders, none: { id: null, key: null, title: "No story", status: null, members: none, ...tally(none) }, groups };
 }
+
+// ---- colour per story and the columns filter (spec "Story filter and colours on the taskboard") -----------------
+// A story's colour comes from its key (or, without a key, its card id): FNV-1a hash into a fixed palette, so it is
+// the same after a restart and on another machine, with no configuration. Ten hues, all readable on the dark board.
+export const STORY_PALETTE = [
+  "#8fb4ff", "#f08fc0", "#7fdca8", "#e0a15a", "#c99cf5", "#4fd6e8", "#ef7a85", "#d6e06a", "#6fb3f2", "#f0b8e8",
+];
+export function storyColor(key) {
+  let h = 0x811c9dc5;
+  for (const ch of String(key ?? "")) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  const fg = STORY_PALETTE[h % STORY_PALETTE.length];
+  return { fg, bg: `${fg}26` }; // bg: the same colour at about 15 % alpha
+}
+
+// The filter's selection is a list of tokens: a story card id, or NO_STORY. Empty = no filter ("All").
+export const NO_STORY = "none";
+export const toggleToken = (sel, token) => {
+  const list = Array.isArray(sel) ? sel : [];
+  return list.includes(token) ? list.filter((x) => x !== token) : [...list, token];
+};
+// drop tokens of stories that no longer exist (a deleted card must not hide the whole board)
+export function cleanSelection(sel, tasks) {
+  const ids = new Set((tasks ?? []).filter(isStory).map((t) => t.id));
+  return (Array.isArray(sel) ? sel : []).filter((x) => x === NO_STORY || ids.has(x));
+}
+// -> the tasks the columns show. No selection: all. Else member cards of the selected stories, plus cards without a
+//    story when NO_STORY is selected. Story cards themselves are not shown while a filter is active.
+export function filterTasks(tasks, selection, groups = storyGroups(tasks)) {
+  if (!selection?.length) return tasks;
+  const want = new Set(selection);
+  return tasks.filter((t) => {
+    if (isStory(t)) return false;
+    const g = groups.get(t.id);
+    return g ? want.has(g.story) : want.has(NO_STORY);
+  });
+}

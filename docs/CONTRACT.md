@@ -148,6 +148,18 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   without a pane (`hc run --bg --name board-web-view`), never with `--non-interactive` (that silently takes
   another port). The web view is for description and AC only; status moves and assignees stay with the
   taskboard and `claim.py`.
+- **Story filter and colours** (taskboard, `stories.js`; spec: vault decision "Story filter and colours on the
+  taskboard"). The columns view gets a chip row above the columns (only when story cards exist): `All`, one chip
+  `▤ KEY` per story card (label `jira`) in its colour, and `No story (n)`. Chips are multi-select; `All` clears the
+  selection. With a selection, the columns show only member cards of the selected stories, plus cards without a
+  story when `No story` is on; story cards themselves are hidden; column counts then count the shown cards.
+  The selection is the shared key `taskboard.storyFilter`: a JSON list of story card ids and/or `"none"`, `[]` =
+  no filter. It survives herdr restarts; ids of cards that no longer exist are ignored. The Stories view is not
+  filtered. Colour per story: FNV-1a hash of the story key (card id when the title has no key) into
+  `STORY_PALETTE` (10 colours, readable on the board theme); no configuration. It shows as a 4 px left stripe on
+  member cards, on the `▤ KEY` chips (card chip and filter chip) and on the Stories-view folder. With no story
+  cards the board looks as before. Test: `tests/test_story_filter.mjs` (Node, or `herdr-app check` on a
+  scratch mod holding `stories.js` and the test body).
 - The taskboard opens a review note at `<vault_dir>/<vault_backlog_folder>/Reviews/<TASK-n> review.md`
   (only with a vault); the reviewer's role file writes it there.
 
