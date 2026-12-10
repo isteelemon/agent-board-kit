@@ -16,8 +16,8 @@ v = usageView(parseUsage(mk(s - 20000, 30, 12, s - 100)), now); // 5h window pas
 assert.equal(v.pct, null); assert.equal(v.shift, "–"); assert.equal(v.week, 12);
 assert.equal(usageView(parseUsage("not json"), now).has, false);
 assert.equal(usageView(parseUsage("{}"), now).has, false);
-// size: at least double the TASK-64 pair (clock 52, poster 54x60), poster 108x120 at least
-assert.ok(USAGE_SIZE.clock >= 104 && USAGE_SIZE.posterW >= 108 && USAGE_SIZE.h >= 120);
+// size: the dial at least double the TASK-64 dial (52), the neon sign at least 108 wide and 72 high
+assert.ok(USAGE_SIZE.clock >= 104 && USAGE_SIZE.posterW >= 108 && USAGE_SIZE.h >= 72);
 assert.equal(USAGE_WIDTH, USAGE_SIZE.clock + USAGE_SIZE.gap + USAGE_SIZE.posterW);
 // place: the pair is centred between the wall edges, hidden when the wall is too narrow for the whole pair
 assert.equal(usageSpot(0, USAGE_WIDTH - 1, 16), null);
