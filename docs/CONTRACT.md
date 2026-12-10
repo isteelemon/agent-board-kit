@@ -231,6 +231,10 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
     not counted against the Opus cap).
   - A failed restart gives a handed-out task back (`claim.py --release`) and rests the agent for 90 s; a failed
     reviewer start leaves the task in Agent Review and rests the reviewer for 90 s.
+  - **Not back to the releaser (TASK-83):** every release marks the task `released-<agent>` (section 13a). The
+    auto hand-out and "Hand out next" only ask a free worker that has a free task it may get
+    (`taskboard/release.js`); "Hand out" on one card prefers a worker that didn't release it, else the releaser.
+    The owner's "→ Ready" and "Send back" clear the marks.
 
 ## 8. Third-party office mod
 
@@ -331,6 +335,11 @@ at each hand-out and reviewer round; nothing types `/model` or `/effort`, and no
 - **Recorded model:** the claim sets the task label `run-<m>` (and removes any other `run-*`), and the pickup
   note ends with `Model: <m>, effort: <e>.`. `--release` removes the `run-*` label. The cap count reads the
   label only.
+- **Release mark (13a, TASK-83):** `--release` with an agent also adds the label `released-<agent>` and notes "Not
+  handed back to @<agent> automatically.". The next-task claim skips a task for an agent it marks (stdout reason
+  `released by @<agent>`); another agent takes it, and `--task` claims it for anyone. Without the mark a released
+  task went straight back to its releaser in a loop. Marks stay until the owner moves the card to the ready column
+  on the board.
 - **herdr:** labels are read with `hc get --json <t>` (config `hc_exe`, else `hc` on PATH). Without `hc`, or for
   an unknown terminal, the agent's labels count as unset (stderr says so).
 

@@ -51,7 +51,8 @@ The board is mirrored to the Obsidian vault (`{{VAULT_DIR}}`) every few minutes 
   - **Label `rework`:** it came back from review. Read the last `Review findings` in the notes first, fix exactly
     those, nothing more, and continue in the recorded worktree/branch.
   - Needs {{OWNER_NAME}}: `-s Waiting` with the question in the notes, then stop. Can't do it:
-    `claim.py --release TASK-n`.
+    `claim.py --release TASK-n` (with what you found in the notes; the task won't come back to you, another agent
+    takes it).
 {{#AGENT_COMMS}}
   - **Agent_Comms is the manager's job.** As a pool worker never read, check or write the Agent_Comms folder
     (the hook stays silent for board agents); something a task needs from another agent goes into Waiting.

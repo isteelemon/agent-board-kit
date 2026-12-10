@@ -31,6 +31,7 @@ import { planNames } from "./names.js";
 import { planDoing } from "./doing.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey } from "./stories.js";
 import { runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
+import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
@@ -263,14 +264,19 @@ export default class Taskboard extends View {
     cx.notify();
   }
 
-  // claims taskId (or the next free task) for the first free pool worker, restarts its Claude with the model and
+  // claims taskId (or the next free task) for a free pool worker, restarts its Claude with the model and
   // effort claim.py names (or, from a claim.py without that line, the ticket's override, then the worker's default),
   // then sends it the prompt. A failed restart or send gives the task back and rests the worker for COOL_MS.
+  // Which worker (release.js, TASK-83): for the next task the first one with a free task it may get (not one it
+  // released); for a named task the first one that didn't release it, else the releaser.
   async handOut(cx, taskId) {
     const free = available(agentList(this.cfg, this.tasks), this.cooling);
     if (!free.length) { this.say("No free worker in the pool. Click agents above the columns to add them.", true); cx.notify(); return false; }
-    const agent = free[0].address;
-    const labels = free[0].labels;
+    const named = taskId ? this.tasks.find((t) => t.id === taskId) : null;
+    const pick = taskId ? agentsFor(free, named)[0] : agentWithWork(free, this.tasks.filter((t) => isFree(this.cfg, t)));
+    if (!pick) { this.say(`Nothing in ${this.cfg.statuses.ready} for the free workers: they released what is there.`); cx.notify(); return false; }
+    const agent = pick.address;
+    const labels = pick.labels;
     this.busy[agent] = true;
     if (taskId) this.busy[taskId] = true;
     cx.notify();
@@ -312,7 +318,8 @@ export default class Taskboard extends View {
       try {
         await this.followRounds(cx);
         await this.startRounds(cx);
-        if (this.tasks.some((t) => isFree(this.cfg, t)) && available(agentList(this.cfg, this.tasks), this.cooling).length) await this.handOut(cx);
+        // only when a free worker may get a free task: a task its releaser can't get waits for another worker
+        if (agentWithWork(available(agentList(this.cfg, this.tasks), this.cooling), this.tasks.filter((t) => isFree(this.cfg, t)))) await this.handOut(cx);
       } catch (e) {
         this.say(`manager: ${e.message ?? e}`, true);
       } finally {
@@ -606,7 +613,7 @@ export default class Taskboard extends View {
     const note = reviewNote(cfg, t.id);
     const actions = [];
     if (busy) actions.push(mono(11, C.muted, "…"));
-    else if (is("todo")) actions.push(this.btn(`rd-${t.id}`, `→ ${S.ready}`, "plain", (cx) => this.edit(cx, t, "ready")));
+    else if (is("todo")) actions.push(this.btn(`rd-${t.id}`, `→ ${S.ready}`, "plain", (cx) => this.edit(cx, t, "ready", clearMarks(t))));
     else if (is("ready")) {
       actions.push(this.btn(`ho-${t.id}`, "Hand out", "go", (cx) => cx.spawn(async (cx) => { await this.handOut(cx, t.id); }), !isFree(cfg, t)));
       actions.push(this.btn(`td-${t.id}`, `← ${S.todo}`, "plain", (cx) => this.edit(cx, t, "todo")));
@@ -623,7 +630,7 @@ export default class Taskboard extends View {
       actions.push(this.btn(`ok-${t.id}`, `${S.done} ✓`, "ok", (cx) => this.edit(cx, t, "done", ["--remove-label", "rework", "--append-notes", `Approved by ${owner} on ${stamp()}.`])));
       const where = note ? `the "${owner} feedback" section in [[${t.id} review]] and ` : "";
       actions.push(this.btn(`sb-${t.id}`, "Send back", "plain", (cx) => this.edit(cx, t, "ready",
-        ["-a", "", "--add-label", "rework", "--append-notes", `Review findings (${owner}, ${stamp()}): sent back by ${owner}. Read ${where}the latest notes here; ask with -s "${S.waiting}" if it is unclear.`], "sent back")));
+        ["-a", "", "--add-label", "rework", ...clearMarks(t), "--append-notes", `Review findings (${owner}, ${stamp()}): sent back by ${owner}. Read ${where}the latest notes here; ask with -s "${S.waiting}" if it is unclear.`], "sent back")));
     }
     if (agent && (is("in_progress") || is("waiting"))) actions.push(this.btn(`go-${t.id}`, "Go to agent", "plain", () => this.goTo(agent.address)));
     actions.push(this.btn(`dt-${t.id}`, this.opening === t.id ? "Details…" : "Details", "plain", (cx) => this.details(cx, t)));

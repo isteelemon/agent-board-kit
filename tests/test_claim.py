@@ -263,7 +263,48 @@ class ClaimModelTests(unittest.TestCase):
         self.assert_claimed(self.claim("--agent", "w1"), tid, "opus", "default")
         self.assertEqual(self.claim("--agent", "w1", "--release", tid).returncode, 0)
         self.assert_free(tid)
-        self.assertEqual(sorted(self.get(tid)["labels"]), ["model-opus", "rework"])
+        self.assertEqual(sorted(self.get(tid)["labels"]), ["model-opus", "released-w1", "rework"])
+
+    # ---- release loop (TASK-83) ----------------------------------------------------------------------------
+
+    def test_released_task_not_handed_back_to_releaser(self):
+        tid = self.task("can't finish")
+        self.terminals({"w1": {"pickup": "yes"}, "w2": {"pickup": "yes"}})
+        self.assert_claimed(self.claim("--agent", "w1"), tid, "sonnet", "default")
+        self.assertEqual(self.claim("--agent", "w1", "--release", tid).returncode, 0)
+        r = self.claim("--agent", "w1")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn(f"{tid} released by @w1", r.stdout)
+        self.assert_free(tid)
+        self.assert_claimed(self.claim("--agent", "w2"), tid, "sonnet", "default")  # another agent takes it
+
+    def test_releaser_gets_the_next_task(self):
+        first = self.task("released one", priority="high")
+        second = self.task("other one", priority="low")
+        self.terminals({"w1": {"pickup": "yes"}})
+        self.assert_claimed(self.claim("--agent", "w1"), first, "sonnet", "default")
+        self.claim("--agent", "w1", "--release", first)
+        self.assert_claimed(self.claim("--agent", "w1"), second, "sonnet", "default")
+        self.assert_free(first)
+
+    def test_hand_out_by_name_ignores_release_mark(self):
+        tid = self.task("by name")
+        self.terminals({"w1": {"pickup": "yes"}})
+        self.assert_claimed(self.claim("--agent", "w1"), tid, "sonnet", "default")
+        self.claim("--agent", "w1", "--release", tid)
+        self.assert_claimed(self.claim("--agent", "w1", "--task", tid), tid, "sonnet", "default")
+
+    def test_release_marks_board_and_agent_release_alike(self):
+        tid = self.task("two releases")
+        self.terminals({"w1": {"pickup": "yes"}, "w2": {"pickup": "yes"}})
+        self.assert_claimed(self.claim("--agent", "w1"), tid, "sonnet", "default")
+        self.claim("--agent", "w1", "--release", tid)  # e.g. the board after a failed start
+        self.assert_claimed(self.claim("--agent", "w2"), tid, "sonnet", "default")
+        self.claim("--agent", "w2", "--release", tid)  # e.g. the agent itself
+        self.assertEqual(self.claim("--agent", "w1").returncode, 3)
+        self.assertEqual(self.claim("--agent", "w2").returncode, 3)
+        self.assertEqual(sorted(lab for lab in self.get(tid)["labels"] if lab.startswith("released-")),
+                         ["released-w1", "released-w2"])
 
 
 if __name__ == "__main__":
