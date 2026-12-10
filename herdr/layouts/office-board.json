@@ -35,50 +35,70 @@
       "children": [
         {
           "id": "office-top",
-          "type": "column",
+          "type": "row",
           "children": [
             {
-              "id": "office-stage",
-              "type": "stack",
+              "id": "usage-clock",
+              "type": "block",
+              "content": {
+                "mod": "usage-clock"
+              },
+              "size": {
+                "px": 280
+              },
+              "background": "#0e131a"
+            },
+            {
+              "id": "office-floor-col",
+              "type": "column",
               "children": [
                 {
-                  "id": "office-floor",
+                  "id": "office-stage",
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "office-floor",
+                      "type": "block",
+                      "content": {
+                        "mod": "office",
+                        "props": {
+                          "send": false,
+                          "enforce": "show"
+                        }
+                      }
+                    },
+                    {
+                      "id": "taskboard",
+                      "type": "block",
+                      "content": {
+                        "mod": "taskboard",
+                        "props": {
+                          "part": "board"
+                        }
+                      }
+                    }
+                  ],
+                  "active": "office-floor",
+                  "size": {
+                    "weight": 1
+                  }
+                },
+                {
+                  "id": "office-rail",
                   "type": "block",
                   "content": {
                     "mod": "office",
                     "props": {
-                      "send": false,
-                      "enforce": "show"
+                      "role": "rail"
                     }
-                  }
-                },
-                {
-                  "id": "taskboard",
-                  "type": "block",
-                  "content": {
-                    "mod": "taskboard",
-                    "props": {
-                      "part": "board"
-                    }
+                  },
+                  "size": {
+                    "px": 34
                   }
                 }
               ],
-              "active": "office-floor",
               "size": {
                 "weight": 1
-              }
-            },
-            {
-              "id": "office-rail",
-              "type": "block",
-              "content": {
-                "mod": "office",
-                "props": {
-                  "role": "rail"
-                }
-              },
-              "size": {
-                "px": 34
               }
             }
           ],
@@ -161,17 +181,6 @@
               "size": {
                 "weight": 1
               }
-            },
-            {
-              "id": "usage-clock",
-              "type": "block",
-              "content": {
-                "mod": "usage-clock"
-              },
-              "size": {
-                "px": 280
-              },
-              "background": "#0e131a"
             },
             {
               "id": "manager-pin",
