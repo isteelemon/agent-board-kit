@@ -1,0 +1,40 @@
+{
+  "themes": [
+    { "key": "acme-jira", "title": "ACME · Jira", "color": "#8fb4ff", "stories": true },
+    { "key": "acme-decisions", "title": "ACME · Decisions", "color": "#c99cf5" },
+    { "key": "board-herdr", "title": "Board & herdr", "color": "#e0a15a" }
+  ],
+  "tasks": [
+    { "id": "TASK-1", "title": "ABC-1: a story", "labels": ["jira"] },
+    { "id": "TASK-2", "title": "sub-task of the story", "parentTaskId": "TASK-1", "labels": [] },
+    { "id": "TASK-3", "title": "names ABC-1 in the title", "labels": [] },
+    { "id": "TASK-4", "title": "story without a key", "labels": ["jira"] },
+    { "id": "TASK-5", "title": "herdr work", "labels": ["theme-board-herdr"] },
+    { "id": "TASK-6", "title": "no theme at all", "labels": ["follow-up"] },
+    { "id": "TASK-7", "title": "two themes", "labels": ["theme-board-herdr", "theme-acme-jira"] },
+    { "id": "TASK-8", "title": "unknown theme", "labels": ["theme-nope"] },
+    { "id": "TASK-9", "title": "ACME task with explicit theme and key XYZ-4400", "labels": ["theme-acme-jira"] },
+    { "id": "TASK-10", "title": "ACME task with explicit theme, no key", "labels": ["theme-acme-jira"] },
+    { "id": "TASK-11", "title": "decision without key", "labels": ["theme-acme-decisions"] },
+    { "id": "TASK-12", "title": "lowercase key xyz-12 is no key", "labels": ["THEME-ACME-JIRA"] },
+    { "id": "TASK-13", "title": "key must be whole: XXYZ-1x", "labels": ["theme-acme-jira"] },
+    { "id": "TASK-14", "title": "explicit theme beats story", "parentTaskId": "TASK-1", "labels": ["theme-board-herdr"] }
+  ],
+  "expect": {
+    "TASK-1": { "theme": "acme-jira", "noJira": false },
+    "TASK-2": { "theme": "acme-jira", "noJira": false },
+    "TASK-3": { "theme": "acme-jira", "noJira": false },
+    "TASK-4": { "theme": "acme-jira", "noJira": false },
+    "TASK-5": { "theme": "board-herdr", "noJira": false },
+    "TASK-6": { "theme": null, "noJira": false },
+    "TASK-7": { "theme": "acme-jira", "noJira": true },
+    "TASK-8": { "theme": null, "noJira": false },
+    "TASK-9": { "theme": "acme-jira", "noJira": false },
+    "TASK-10": { "theme": "acme-jira", "noJira": true },
+    "TASK-11": { "theme": "acme-decisions", "noJira": false },
+    "TASK-12": { "theme": "acme-jira", "noJira": true },
+    "TASK-13": { "theme": "acme-jira", "noJira": true },
+    "TASK-14": { "theme": "board-herdr", "noJira": false }
+  },
+  "order": ["TASK-6", "TASK-8", "TASK-1", "TASK-2", "TASK-3", "TASK-4", "TASK-7", "TASK-9", "TASK-10", "TASK-12", "TASK-13", "TASK-11", "TASK-5", "TASK-14"]
+}

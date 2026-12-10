@@ -29,11 +29,12 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, run, shared, setShared, layout, watchFolder, nextCommand, setBadge, agents, panes, checking } from "herdr";
 import { planNames } from "./names.js";
 import { planDoing } from "./doing.js";
+import { sections, noJira } from "./themes.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey } from "./stories.js";
 import { runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
-  columns, loadConfig, readTasks, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
+  columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
   sendFresh, sendRun, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
 } from "./data.js";
@@ -109,6 +110,7 @@ export default class Taskboard extends View {
     this.part = _props?.part ?? props()?.part ?? "board";
     this.cfg = null; // loadConfig(): {ok: true, ...} once read; {ok: false, why} when not configured
     this.tasks = [];
+    this.themes = []; // themes.json (themes.js): section order, titles, colours
     this.problem = null;
     this.note = null; // {text, bad, at}: the last action's outcome
     this.busy = {}; // task id or agent -> true while an action runs
@@ -196,6 +198,7 @@ export default class Taskboard extends View {
     cx.spawn(async (cx) => {
       try {
         this.tasks = await readTasks(this.cfg);
+        this.themes = (await readThemes(this.cfg)).themes;
         this.problem = null;
         this.when = new Date().toTimeString().slice(0, 5);
       } catch (e) {
@@ -599,6 +602,7 @@ export default class Taskboard extends View {
     const facts = [];
     const g = groups?.get(t.id);
     if (g) facts.push(this.storyChip(t, g));
+    if (noJira(t, this.themes, groups)) facts.push(div().flex_none().px(5).rounded(3).bg("#3b2a14").border(1).border_color("#e0a15a").font_family(MONO).text_size(10).text_color("#e0a15a").child("no Jira"));
     if (t.priority) facts.push(h_flex().gap(4).items_center().child(dot(PRIO_COLOR[t.priority] ?? C.dim, 6)).child(mono(10, C.muted, t.priority)));
     if (t.acceptanceCriteriaCount) facts.push(mono(10, t.acceptanceCriteriaCompleted === t.acceptanceCriteriaCount ? C.working : C.muted, `AC ${t.acceptanceCriteriaCompleted}/${t.acceptanceCriteriaCount}`));
     if (t.isReady === false) facts.push(mono(10, C.red, `blocked by ${(t.dependencies ?? []).join(", ")}`));
@@ -691,7 +695,12 @@ export default class Taskboard extends View {
           .child(div().px(5).rounded(8).bg(C.raised).font_family(MONO).text_size(10).text_color(C.muted)
             .child(key === "done" && total > list.length ? `${list.length} of ${total}` : String(total))))
         .child(v_flex().id(`list-${key}`).w_full().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
-          .children(list.map((t) => this.card(t, agents, reviewing, groups)))
+          .children(sections(list, this.themes, groups).flatMap((sec) => [
+            ...(sec.theme ? [h_flex().w_full().flex_none().gap(6).items_center().pt(2)
+              .child(dot(sec.theme.color, 6)).child(mono(10, sec.theme.color, sec.theme.title.toUpperCase()))
+              .child(mono(10, C.dim, String(sec.tasks.length)))] : []),
+            ...sec.tasks.map((t) => this.card(t, agents, reviewing, groups)),
+          ]))
           .when(!list.length, (el) => el.child(div().py(14).w_full().flex().justify_center().font_family(SANS).text_size(12).text_color(C.dim)
             .child(key === "ready" ? "Move tasks here for agents." : "—"))));
     };

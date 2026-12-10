@@ -163,6 +163,15 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   member cards, on the `▤ KEY` chips (card chip and filter chip) and on the Stories-view folder. With no story
   cards the board looks as before. Test: `tests/test_story_filter.mjs` (Node, or `herdr-app check` on a
   scratch mod holding `stories.js` and the test body).
+- **Themes** (TASK-79): `<board_dir>/themes.json` = `{"themes": [{"key", "title", "color", "stories"?: true}]}`,
+  top to bottom; no file or a broken one = no sections, the board looks as before (the kit ships none: themes are
+  the team's own). A card has one theme as label `theme-<key>`; several: the first in theme order; unknown keys are
+  ignored. Without one, a story card or a card belonging to a story gets the theme flagged `"stories": true`;
+  everything else is **Unsorted**, listed first. Columns show theme section headers (empty ones hidden), cards in
+  the existing order inside each (Done newest-first, review columns oldest-first). **no Jira** chip: a card in a
+  stories theme that is no story card, belongs to no story and has no `KEY-nnn` in its title. Rule:
+  `herdr/mods/taskboard/themes.js`; shared case list `tests/theme-cases.json` (the Python twin tests against it);
+  test `tests/themes.test.mjs`.
 - The taskboard opens a review note at `<vault_dir>/<vault_backlog_folder>/Reviews/<TASK-n> review.md`
   (only with a vault); the reviewer's role file writes it there.
 
