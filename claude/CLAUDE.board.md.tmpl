@@ -27,7 +27,10 @@ The board is mirrored to the Obsidian vault (`{{VAULT_DIR}}`) every few minutes 
   reviewer, for rework, or the manager, for tickets it wrote from {{OWNER_NAME}}'s own tasks and ideas) moves tasks
   into it. Claim with `{{PYTHON}} -I {{BOARD_DIR}}/tools/claim.py` (next free task) or `... --task TASK-n`: under a
   lock it sets *In Progress* and assignee `@<HC_TERMINAL_ID>`; never claim by editing the status yourself. A task
-  the herdr board sends you ("Board task TASK-n is assigned to you") is already claimed. One task at a time:
+  the herdr board sends you ("Board task TASK-n is assigned to you") is already claimed. A self-claim only takes
+  tasks for the model you run now: `claim.py` skips tasks with another model (labels `model-*`) and Opus tasks
+  while the one Opus slot is taken; never change your model or effort yourself (no `/model`, no `/effort`).
+  One task at a time:
   - **Code:** never in the shared checkout. Work in a worktree: `git worktree add {{WORKTREE_ROOT}}/<repo>-task-<n>
     -b task-<n>-<slug> origin/main`, commit there, push or open a PR only if the task says so. Put
     `Branch: <branch>` and `Worktree: <path>` in the notes (plus `PR: <n>` if there is one).

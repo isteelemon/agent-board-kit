@@ -18,6 +18,7 @@ config.example.json       example user config (neutral values)
 docs/CONTRACT.md          this file
 githooks/pre-push         repo only, not in the zip: deny-word check before a push (section 10)
 githooks/deny_scan.py     the scan behind it
+tests/                    repo only, not in the zip: tests against a throwaway board (python -I tests/<file>.py)
 
 herdr/
   layouts/office-board.json
@@ -89,6 +90,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `agent_comms_project_dirs` | list of paths or null | the Agent_Comms hook runs only in sessions started in (or below) these folders; null = every session | default `null` |
 | `obsidian_exe` | path or null | Obsidian program the taskboard's "Open review" starts on Windows; null = the standard per-user install (`~/AppData/Local/Programs/Obsidian/Obsidian.exe`). macOS/Linux use `open`/`xdg-open` | default `null` |
 | `browser_port` | integer | port of the Backlog.md web view (`backlog browser`) that the taskboard's Details button opens (`http://127.0.0.1:<port>/board/<TASK-n>`) and starts when the port doesn't answer; a value that is not a port number (1-65535) makes Details report it and start nothing | default `6420` |
+| `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 
@@ -181,6 +183,8 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   replaced: install.py reports it and asks for `--replace-key <key>`.
 - After installing, `herdr-app check` runs for each mod; `mod.json` is written before the JS files.
 - Board roles are herdr labels on terminals: `pickup=yes|reviewer|manager`.
+- Model labels on terminals (section 13): `model=sonnet|opus|haiku` and `effort=low|medium|high` (the agent's
+  default, set on its chip), `model_now=<model>` (what its Claude runs now, written by the board at each restart).
 
 ## 8. Third-party office mod
 
@@ -252,3 +256,34 @@ file is missing. `python -I githooks/deny_scan.py --all` runs the same scan over
 
 herdr-app 0.1.21 and hc 0.1.23 (herdr.dev), Python 3.12, Claude Code, Backlog.md 1.57.4 standalone exe, Git
 (Git Bash on Windows). Optional: an Obsidian vault, a shared folder for Agent_Comms.
+
+## 13. Model and effort per hand-out
+
+Decided by the owner on 2026-12-10. The board restarts an agent's Claude with `claude --model <m> --effort <e>`
+at each hand-out and reviewer round; nothing types `/model` or `/effort`, and nothing writes the owner's global
+`~/.claude/settings.json`. `claim.py` decides the values, so the board push and the self-claim obey the same rules.
+
+- **Values:** models `sonnet`, `opus`, `haiku`; efforts `low`, `medium`, `high`, or `default` (no `--effort`
+  flag: Claude's own default).
+- **Resolution:** the task labels `model-<m>` / `effort-<e>` (Backlog.md labels, dash, set by the manager or the
+  owner) beat the agent's terminal labels `model=<m>` / `effort=<e>` (section 7). Neither: `sonnet` and
+  `default`. Model and effort resolve separately. The task labels also set the reviewer's round on that task.
+- **Opus cap:** at most one pool worker runs on Opus. The count is board state: tasks In Progress with the label
+  `run-opus` whose assignee is not the reviewer or the manager (terminal label `pickup=reviewer|manager`; an
+  assignee whose labels can't be read counts). Tasks in Waiting, Agent Review and later don't count. While the
+  slot is taken, a task with `model-opus` waits (not handed out, not claimable; the next task goes instead), and
+  an agent whose own label says `opus` gets `sonnet` on a task without a model label. Claims for the reviewer or
+  the manager are not capped.
+- **Self-claim** (`claim.py` without `--agent`, or with the caller's own `$HC_TERMINAL_ID`): nobody restarts the
+  agent, so `claim.py` skips tasks whose resolved model differs from the agent's current one: the terminal label
+  `model_now`, else its `model` label, else `sonnet`. Effort is not compared. A board push (`--agent <t>` from
+  outside terminal `<t>`) takes any model; the board restarts the agent afterwards.
+- **Output:** after a claim, line 1 is `CLAIMED <TASK-n> for @<agent>`, line 2 is
+  `model=<sonnet|opus|haiku> effort=<low|medium|high|default>`, then a blank line and the task view. `--peek`
+  prints `<TASK-n> <title>` and the same `model=` line. Exit 3 when nothing fits; the reason (taken, waits for
+  the Opus slot, other model) goes to stderr for `--task` and to stdout for the next-task claim.
+- **Recorded model:** the claim sets the task label `run-<m>` (and removes any other `run-*`), and the pickup
+  note ends with `Model: <m>, effort: <e>.`. `--release` removes the `run-*` label. The cap count reads the
+  label only.
+- **herdr:** labels are read with `hc get --json <t>` (config `hc_exe`, else `hc` on PATH). Without `hc`, or for
+  an unknown terminal, the agent's labels count as unset (stderr says so).
