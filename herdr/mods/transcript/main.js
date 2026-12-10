@@ -48,6 +48,26 @@ const SAMPLE = [
 const slash = (p) => String(p || "").replace(/\\/g, "/");
 const slug = (cwd) => String(cwd || "").replace(/[^a-zA-Z0-9]/g, "-");
 
+// Role bands for the header (pickup label -> look). Plain agents (no label) get none.
+const ROLES = {
+  manager: { name: "Manager", fill: "#16281e", edge: "#7fdca8" },
+  reviewer: { name: "Reviewer", fill: "#35202d", edge: "#f08fc0" },
+  yes: { name: "Pool", fill: "#2a2214", edge: "#e0a15a" },
+  pool: { name: "Pool", fill: "#2a2214", edge: "#e0a15a" },
+};
+
+// pickup label of a terminal (read on every render, so a role change recolours the band), or null.
+function roleOf(terminal) {
+  if (!terminal) return null;
+  const t = terminals().find((x) => String(x.address ?? x.id) === String(terminal));
+  const l = t?.labels;
+  if (!l) return null;
+  const v = Array.isArray(l)
+    ? l.map((s) => String(s).split("=")).find(([k]) => k === "pickup")?.slice(1).join("=")
+    : l.pickup;
+  return ROLES[v] ? v : null;
+}
+
 // Address of the terminal labelled pickup=<role> (the board's roles), or null.
 function followed(role) {
   const labelsOf = (x) => {
@@ -345,9 +365,12 @@ export default class Transcript extends View {
     const label = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[status] || (status || "");
     const who = this.follow ? `${this.follow[0].toUpperCase()}${this.follow.slice(1)}${this.terminal ? ` @${this.terminal}` : ""}` : "";
     const sw = this.switcher;
-    return h_flex().h(30).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.chrome)
+    const role = ROLES[this.follow || roleOf(this.terminal)] || null;
+    return h_flex().h(30).flex_none().px(12).gap(8).items_center()
+      .border_b(role ? 2 : 1).border_color(role ? role.edge : t.border).bg(role ? role.fill : t.chrome)
       .child(div().w(8).h(8).rounded(4).bg(color))
-      .when(!!who, (el) => el.child(div().text_size(12).font_semibold().child(who)))
+      .when(!!role, (el) => el.child(div().text_size(12).font_weight(700).text_color(role.edge).child(role.name)))
+      .when(!!who && !role, (el) => el.child(div().text_size(12).font_semibold().child(who)))
       .child(div().text_size(12).text_color(color).child(label))
       .child(div().flex_1().truncate().text_size(12).text_color(t.muted).child((this.tx && this.tx.title) || ""))
       .when(!!this.tx?.model, (el) => el.child(div().text_size(11).text_color(t.dim).child(this.tx.model.replace(/^claude-/, ""))))

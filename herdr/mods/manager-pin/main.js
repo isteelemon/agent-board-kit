@@ -62,6 +62,9 @@ function managerTerminal() {
   return terminals().find((x) => labelsOf(x)[ROLE_LABEL] === "manager") || null;
 }
 
+// Manager role band (same colours as the transcript mod's role table; a mod cannot import another mod's files).
+const MANAGER_BAND = { fill: "#16281e", edge: "#7fdca8" };
+
 export default class ManagerPin extends View {
   init(arg, cx) {
     this.switcher = (props() || arg || {}).switch || null;
@@ -332,9 +335,9 @@ export default class ManagerPin extends View {
     const word = { working: "working", blocked: "needs you", done: "done", idle: "idle" }[st] || "";
     const n = this.recent.length;
     const onPin = this.sel?.kind === "pin";
-    return h_flex().h(30).flex_none().px(10).gap(6).items_center().border_b(1).border_color(t.border).bg(t.chrome)
+    return h_flex().h(30).flex_none().px(10).gap(6).items_center().border_b(2).border_color(MANAGER_BAND.edge).bg(MANAGER_BAND.fill)
       .child(div().w(8).h(8).rounded(4).bg(color))
-      .child(div().text_size(12).font_semibold().child("Manager"))
+      .child(div().text_size(12).font_weight(700).text_color(MANAGER_BAND.edge).child("Manager"))
       .child(div().flex_1().truncate().text_size(11).text_color(t.muted)
         .child(this.address ? `@${this.address}${word ? ` · ${word}` : ""}` : "none"))
       .when(!onPin && n > 1, (el) => el
