@@ -21,6 +21,11 @@ agent is this terminal, $HC_TERMINAL_ID) can't change its own model, so it skips
 terminal label model_now (missing: the agent's model= label, else sonnet). After a claim the second line reads
 "model=<m> effort=<e>" and the task gets the label run-<m>; --release takes it off again.
 
+Release (TASK-83): --release also adds the label released-<agent>. The next-task pick never gives a task back to an
+agent that released it (otherwise the board's auto hand-out hands it straight back and the agent releases it again,
+in a loop); another agent may take it, and --task still claims it for anyone (a hand-out by name). Moving the card
+to the ready column on the herdr board clears the released-* labels.
+
 Board, backlog exe and column names come from ~/.agent-board/config.json ($AGENT_BOARD_CONFIG overrides); herdr
 labels are read with `hc get` (hc_exe in the config, else hc on PATH; without hc the labels count as unset).
 Exit codes: 0 claimed (prints the task), 3 nothing to claim, 2 not configured, 1 error.
@@ -50,6 +55,7 @@ DEFAULT_EFFORT = "default"  # no --effort flag: Claude's own default
 CAPPED_MODEL = "opus"  # at most OPUS_SLOTS pool workers run on it
 OPUS_SLOTS = 1
 RUN_LABEL = "run-"  # run-<model>: the model claim.py handed the task out with (read by the cap count)
+RELEASED_LABEL = "released-"  # released-<agent>: that agent gave the task back; the next-task pick skips it for them
 NOT_POOL = ("reviewer", "manager")  # herdr label pickup=<role>; these agents don't take an Opus slot
 
 
@@ -200,6 +206,11 @@ def is_story(t: dict) -> bool:
     return STORY_LABEL in [str(label).lower() for label in (t.get("labels") or [])]
 
 
+def released_by(t: dict, agent: str) -> bool:
+    """True when <agent> gave this task back (label released-<agent>)."""
+    return bool(agent) and f"{RELEASED_LABEL}{agent}".lower() in [str(lab).lower() for lab in (t.get("labels") or [])]
+
+
 def ready_tasks() -> list[dict]:
     tasks = json.loads(backlog("task", "list", "-s", READY, "--json")).get("tasks", [])
     free = [t for t in tasks if not t.get("archived") and t.get("isReady", True) and not t.get("assignees")
@@ -253,9 +264,12 @@ def main() -> int:
 
     if a.release:
         tid = norm_id(a.release)
+        who = (a.agent or "").lstrip("@")
+        mark = ["--add-label", f"{RELEASED_LABEL}{who}"] if who else []
         with Lock():
-            backlog("task", "edit", tid, "-s", READY, "-a", "", "--remove-label", run_labels_except(None),
-                    "--append-notes", f"Released back to {READY} by @{a.agent or 'unknown'} on {datetime.now():%Y-%m-%d %H:%M}.")
+            backlog("task", "edit", tid, "-s", READY, "-a", "", "--remove-label", run_labels_except(None), *mark,
+                    "--append-notes", f"Released back to {READY} by @{who or 'unknown'} on {datetime.now():%Y-%m-%d %H:%M}."
+                                      + (f" Not handed back to @{who} automatically." if who else ""))
         print(f"{tid} is back in {READY}")
         return 0
 
@@ -285,6 +299,9 @@ def main() -> int:
                 return 3
             pick, skipped = None, []
             for t in tasks:
+                if released_by(t, name):
+                    skipped.append(f"{t['id']} released by @{name} (another agent or a hand-out by name takes it)")
+                    continue
                 model, effort, why = resolve(t, agent, slot_taken)
                 if model:
                     pick = t
