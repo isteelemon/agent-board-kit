@@ -1,0 +1,69 @@
+// Model and effort per board agent. Pure: no Herdr calls, so the rules are easy to follow and to check.
+//
+// Where the values come from:
+//   - the agent's default: terminal labels model=sonnet|opus|haiku and effort=low|medium|high, set by clicking the
+//     tags on its agent chip. Absent = Sonnet and Claude's default effort.
+//   - a ticket's override: task labels model-opus|model-sonnet|model-haiku and effort-low|effort-medium|effort-high.
+//   - at a hand-out: claim.py's line "model=<x> effort=<y>" (it applies the override and the Opus cap); a claim.py
+//     without that line falls back to override, then agent default.
+//   - at a reviewer round: the ticket's override, then the reviewer's default (no cap: the reviewer isn't counted).
+// The board applies them by restarting the agent's Claude with `claude --model <x> [--effort <y>]` (data.js
+// restartClaude), never by typing /model or /effort: both save their value to ~/.claude/settings.json. It then
+// writes the label model_now=<x>, so the chip shows what the agent runs now.
+
+export const MODELS = ["sonnet", "opus", "haiku"];
+export const EFFORTS = ["low", "medium", "high"];
+export const DEFAULT_MODEL = "sonnet";
+export const MODEL_LABEL = "model";
+export const EFFORT_LABEL = "effort";
+export const MODEL_NOW_LABEL = "model_now";
+
+const pick = (v, list) => (list.includes(v) ? v : null);
+
+// an agent's chip values from its terminal labels ({key: value}); null = not set
+export const agentModel = (labels) => pick(labels?.[MODEL_LABEL], MODELS);
+export const agentEffort = (labels) => pick(labels?.[EFFORT_LABEL], EFFORTS);
+export const agentModelNow = (labels) => pick(labels?.[MODEL_NOW_LABEL], MODELS);
+
+// a chip click: model (unset = Sonnet) -> opus -> haiku -> unset; effort unset -> low -> medium -> high -> unset.
+// "" clears the label.
+export const nextModel = (cur) => (cur === "opus" ? "haiku" : cur === "haiku" ? "" : "opus");
+export const nextEffort = (cur) => (cur === "low" ? "medium" : cur === "medium" ? "high" : cur === "high" ? "" : "low");
+
+// a ticket's override labels -> { model, effort } (null where the ticket sets none)
+export function taskOverride(task) {
+  let model = null, effort = null;
+  for (const l of task?.labels ?? []) {
+    const m = /^model-(\w+)$/.exec(l);
+    if (m && MODELS.includes(m[1])) model = m[1];
+    const e = /^effort-(\w+)$/.exec(l);
+    if (e && EFFORTS.includes(e[1])) effort = e[1];
+  }
+  return { model, effort };
+}
+
+// the run for a ticket on an agent without claim.py's say: the override beats the agent's default.
+// effort "default" = no --effort flag (Claude's own default).
+export function runFor(task, labels) {
+  const o = taskOverride(task);
+  return { model: o.model ?? agentModel(labels) ?? DEFAULT_MODEL, effort: o.effort ?? agentEffort(labels) ?? "default" };
+}
+
+// claim.py's line after a claim: "model=<sonnet|opus|haiku> effort=<low|medium|high|default>"; null when it has none
+export function claimRun(stdout) {
+  const m = /^\s*model=(sonnet|opus|haiku)\s+effort=(low|medium|high|default)\s*$/m.exec(stdout ?? "");
+  return m ? { model: m[1], effort: m[2] } : null;
+}
+
+// the command line that starts the agent's Claude for a run
+export const startLine = (run) => `claude --model ${run.model}${run.effort && run.effort !== "default" ? ` --effort ${run.effort}` : ""}`;
+
+// text as hc keys arguments, one key per character ("space" for a blank). Typed rather than sent: hc send wraps
+// its text in <hc from=...> tags, which a shell would try to run.
+export const typedKeys = (text) => [...String(text)].map((c) => (c === " " ? "space" : c));
+
+// the run as a short tag for chips and notes, e.g. "opus", "sonnet · high"
+export const runTag = (run) => `${run.model}${run.effort && run.effort !== "default" ? ` · ${run.effort}` : ""}`;
+
+// card chips: model-* and effort-* labels
+export const isRunLabel = (l) => /^model-(sonnet|opus|haiku)$/.test(l) || /^effort-(low|medium|high)$/.test(l);

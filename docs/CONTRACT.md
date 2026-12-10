@@ -183,8 +183,34 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   replaced: install.py reports it and asks for `--replace-key <key>`.
 - After installing, `herdr-app check` runs for each mod; `mod.json` is written before the JS files.
 - Board roles are herdr labels on terminals: `pickup=yes|reviewer|manager`.
-- Model labels on terminals (section 13): `model=sonnet|opus|haiku` and `effort=low|medium|high` (the agent's
-  default, set on its chip), `model_now=<model>` (what its Claude runs now, written by the board at each restart).
+- Model and effort per agent are herdr labels on terminals as well (taskboard `models.js`; resolution, Opus cap
+  and self-claim rule in `claim.py`: section 13):
+
+  | Label | Values | Set by | Meaning |
+  | --- | --- | --- | --- |
+  | `model` | `sonnet`, `opus`, `haiku` | the owner, clicking the model tag on the agent chip | the agent's default model; absent = Sonnet |
+  | `effort` | `low`, `medium`, `high` | the owner, clicking the effort tag on the agent chip | the agent's default effort; absent = Claude's own default (no `--effort` flag) |
+  | `model_now` | `sonnet`, `opus`, `haiku` | the taskboard, at every restart | the model the agent's Claude was last started with |
+
+  A ticket overrides them with the task labels `model-sonnet|model-opus|model-haiku` and
+  `effort-low|effort-medium|effort-high` (dash, no colon); cards show those as chips. The chip tags are hidden on
+  the manager: the board doesn't set the manager's model (its rounds still use `/clear`).
+- **Restart per hand-out and reviewer round.** The taskboard never types `/model` or `/effort` (both save their
+  value to `~/.claude/settings.json`, which the board must never write). Instead it ends the agent's Claude by
+  typing `/exit` (`hc keys`), waits until the terminal's foreground program is no longer Claude, types
+  `claude --model <x> [--effort <y>]` + Enter into the shell left behind (`hc keys`, one key per character: `hc send`
+  would wrap the text in `<hc>` tags), waits until Claude reports idle, writes `model_now=<x>`, then sends the
+  prompt (`hc send`). The restart replaces `/clear`. Board agents must therefore run Claude inside a shell (herdr
+  starts them as `powershell -NoExit -Command claude`); a terminal whose program is Claude itself ends with it,
+  and the board reports that and gives the task back. The new session gets only `--model` and `--effort`: other
+  flags the agent was first started with are not carried over.
+  - Hand-out: the values come from `claim.py`'s line `model=<sonnet|opus|haiku> effort=<low|medium|high|default>`
+    after a claim (`default` = no `--effort` flag). Without that line: the ticket's override, then the agent's
+    labels, then Sonnet / default effort.
+  - Reviewer round: the ticket's override, then the reviewer's labels, then Sonnet / default effort (the reviewer is
+    not counted against the Opus cap).
+  - A failed restart gives a handed-out task back (`claim.py --release`) and rests the agent for 90 s; a failed
+    reviewer start leaves the task in Agent Review and rests the reviewer for 90 s.
 
 ## 8. Third-party office mod
 
