@@ -18,7 +18,6 @@ import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec } from "./collapse.js";
 import { exitPlan } from "./exit.js";
-import { usageView, GREY } from "./usage.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -864,35 +863,6 @@ const BACKDROP_H = 900;
 const VIEWSCREEN_PAD = 150;
 const VIEWSCREEN_RATIO = 5.5;
 
-// The wall clock: a ring of dots lit in proportion to the 5h used % (green/yellow/red, grey without fresh data),
-// the % in its middle; next to it the poster "Shift change HH:MM" and the weekly %.
-const DOTS = 20;
-function usageWall(spot, v) {
-  // Dots, text and paddings scale with the spot: S = 1 at the TASK-64 size (clock 52), 2 now.
-  const S = spot.clock / 52, dot = 2 * S, R = spot.clock / 2 - 5 * S, lit = v.pct === null ? 0 : Math.round((v.pct / 100) * DOTS);
-  const dots = Array.from({ length: DOTS }, (_, i) => {
-    const a = (i / DOTS) * 2 * Math.PI - Math.PI / 2; // starts at twelve o'clock, runs clockwise
-    return div().absolute().left(spot.clock / 2 + R * Math.cos(a) - dot).top(spot.clock / 2 + R * Math.sin(a) - dot).w(dot * 2).h(dot * 2).rounded(dot).bg(i < lit ? v.color : "#2c3644");
-  });
-  // The next-shift neon sign beside the dial, vertically centred on it. Pink tube for the label, cyan for the time;
-  // grey when there is no fresh data (its label then reads "as of HH:MM").
-  const sx = spot.x + spot.clock + spot.gap, sy = spot.y + (spot.clock - spot.h) / 2;
-  const tube = v.stale ? GREY : "#ff4fd8", glow = v.stale ? "#3a4656" : "#7a1f63", time = v.stale ? GREY : "#5ff7ff";
-  const line = (text, color, size, bold = false) => div().text_size(size * S).text_color(color).font_weight(bold ? 700 : 400).child(text);
-  return div().id("usage-wall").absolute().left(0).top(0)
-    .tooltip(v.stale ? `5-hour limit, as of ${v.asOf}` : "5-hour session limit used")
-    .child(div().absolute().left(spot.x).top(spot.y).w(spot.clock).h(spot.clock).rounded(spot.clock / 2).bg("#141a22").border(1).border_color("#3a4656")
-      .children(dots)
-      .child(div().absolute().left(0).top(spot.clock / 2 - 7 * S).w(spot.clock).h(14 * S).flex().justify_center().text_size(10 * S).font_weight(700).text_color(v.color)
-        .child(v.pct === null ? "–" : `${Math.round(v.pct)}%`)))
-    // outer ring = the glow of the tube
-    .child(div().absolute().left(sx - 3 * S).top(sy - 3 * S).w(spot.posterW + 6 * S).h(spot.h + 6 * S).rounded(8 * S).border(S).border_color(glow))
-    .child(v_flex().absolute().left(sx).top(sy).w(spot.posterW).h(spot.h).p(4 * S).justify_center().rounded(6 * S).bg("#0b0b12").border(S).border_color(tube)
-      .child(line(v.stale ? `as of ${v.asOf}` : "NEXT SHIFT", tube, 6.5))
-      .child(line(v.shift, time, 12, true))
-      .child(line(v.week === null ? "Week –" : `Week ${v.week}%`, v.stale ? GREY : "#ffe14f", 5.5)));
-}
-
 export function drawFloor(model, view) {
   // Layout works in unscaled units; the builders scale everything. At the
   // normal size K, unless the pane is too short for the office: then the
@@ -950,8 +920,6 @@ export function drawFloor(model, view) {
       .loop("top", { from: scene.coffee.y + 52, to: scene.coffee.y + 38, period: 2900 })
       .loop("opacity", { from: 0.5, to: 0, period: 2900 }))
     .child(image(art("shelf")).absolute().left(scene.shelf.x).top(scene.shelf.y).w(scene.shelf.w).h(scene.shelf.h))
-    // The session-limit clock and its poster on the wall between the coffee machine and the shelf (usage.js)
-    .when(!!scene.usage && !!view.usage, (el) => el.child(usageWall(scene.usage, usageView(view.usage, Date.now()))))
     // A theme's viewscreen: the big screen at the front of the bridge.
     .when(!!scene.bridge && hasArt("viewscreen"), (el) => {
       const b = scene.bridge;

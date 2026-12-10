@@ -1,4 +1,4 @@
-// The session-limit wall clock and poster (usage clock): pure helpers, no herdr calls.
+// The usage clock pane (session limit dial and next-shift sign): pure helpers, no herdr calls.
 //
 // The data is `<board_dir>/usage/usage.json`, written by board/tools/usage_statusline.py for board-started agents:
 //   { written_at, five_hour: { used_percentage, resets_at }, seven_day: { ... } }   (epoch seconds)
@@ -28,17 +28,6 @@ export function parseUsage(text) {
 
 export const levelOf = (pct) => (pct < 50 ? "green" : pct < 80 ? "yellow" : "red");
 
-// The wall spot of the pair (clock dial, then the poster), in unscaled units. Twice the TASK-64 size (clock 52,
-// poster 54x60): Finn found the live pair too small (decision "Office usage clock", section D, TASK-74).
-export const USAGE_SIZE = { clock: 104, gap: 12, posterW: 108, h: 72 }; // h: the neon sign (TASK-74 follow-up)
-export const USAGE_WIDTH = USAGE_SIZE.clock + USAGE_SIZE.gap + USAGE_SIZE.posterW;
-
-// The spot between the left wall edge `wallL` and the right one `wallR` at height `top`, centred; null when the
-// wall is too narrow for the whole pair (the pair is then hidden, never squeezed).
-export function usageSpot(wallL, wallR, top) {
-  if (!(wallR - wallL >= USAGE_WIDTH)) return null;
-  return { x: Math.round((wallL + wallR) / 2 - USAGE_WIDTH / 2), y: top, ...USAGE_SIZE };
-}
 
 export const clockText = (epochS) => {
   const d = new Date(epochS * 1000);

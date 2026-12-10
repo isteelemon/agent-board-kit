@@ -163,6 +163,17 @@
               }
             },
             {
+              "id": "usage-clock",
+              "type": "block",
+              "content": {
+                "mod": "usage-clock"
+              },
+              "size": {
+                "px": 280
+              },
+              "background": "#0e131a"
+            },
+            {
               "id": "manager-pin",
               "type": "stack",
               "children": [

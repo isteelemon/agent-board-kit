@@ -363,17 +363,14 @@ The data is Claude Code's statusLine `rate_limits`, which a Team login gets afte
   A payload without `rate_limits` writes nothing; a window missing on its own keeps its last value. All agents
   share one account, last write wins. It prints one footer line, `context: N% | 5h N% | 7d N%`.
   `AGENT_BOARD_USAGE_FILE` overrides the output path (tests).
-- **Office** (`herdr/mods/office/usage.js`, drawn in the lounge between the coffee machine and the bookshelf,
-  read from `<board_dir>/usage/usage.json` every 30 s through `local.json`'s `board_dir`; no clock without the
-  file or with `usage_clock: false`):
-  - **Clock:** a dial filling with the 5h used %, green < 50, yellow < 80, red >= 80. 104 units across (TASK-74,
-    twice the TASK-64 size of 52); dots and text scale with it.
-  - **Next-shift neon sign (TASK-74 follow-up, replaces the paper poster):** "NEXT SHIFT" over the local time the 5h
-    window resets (the next window starts), and "Week N%" under it. A pink tube with a glow ring, the time in cyan,
-    108 x 72 units, vertically centred on the dial. Without fresh data it greys out and its label reads "as of HH:MM".
-  - **Size and place (TASK-74):** `usage.js` `USAGE_SIZE` and `usageSpot(wallL, wallR, top)` own the geometry. The
-    pair is one unit: dial, 12 gap, sign, 224 wide in all. `place.js` puts it at the lounge's top (lounge y + 16,
-    so it ends above the couch) between the coffee machine and the bookshelf, centred. **Hide rule:** when the
-    wall between them is narrower than 224 units, no pair is drawn (never squeezed).
-  - **No fresh data** (`written_at` older than 120 s, i.e. no board agent running): the dial and numbers are grey
-    with "as of HH:MM" (the write time). A window whose `resets_at` has passed shows "–".
+- **Pane** (`herdr/mods/usage-clock`, its own pane beside the work area in `layouts/office-board.json`, block
+  `usage-clock`, 280 px; not part of the office floor). It reads `<board_dir>/usage/usage.json` every 15 s through
+  its `local.json`'s `board_dir`; no clock without the file or with `usage_clock: false`. Its `usage.js` is the
+  pure helper (`parseUsage`, `usageView`, `levelOf`); mods cannot import each other's files, so it is not shared.
+  - **Dial:** a ring of 20 dots filling with the 5h used %, green < 50, yellow < 80, red >= 80, the % in its middle.
+  - **Next-shift neon sign:** "NEXT SHIFT" over the local time the 5h window resets (the next window starts), and
+    "Week N%" under it. A pink tube with a glow ring, the time in cyan. Dial and sign sit side by side in flow
+    boxes, so the text can't overlap.
+  - **No fresh data** (`written_at` older than 120 s, i.e. no board agent running): everything greys out and the
+    sign's label reads "as of HH:MM" (the write time). A window whose `resets_at` has passed shows "–".
+  - No data at all: the pane says that board agents write it while they run.
