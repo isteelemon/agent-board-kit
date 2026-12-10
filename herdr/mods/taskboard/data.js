@@ -16,6 +16,7 @@
 // come from `statuses` and are only ever used through their keys (todo, ready, in_progress, agent_review,
 // owner_review, waiting, done).
 import { exec, hc, readTextFile, appHome, home, terminals, agents } from "herdr";
+import { parseThemes } from "./themes.js";
 import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, typable, settingsArg, MODEL_NOW_LABEL } from "./models.js";
 
 export const MOD = "taskboard"; // this mod's folder name under mods/ (rename here too if the folder is renamed)
@@ -88,6 +89,13 @@ export async function backlog(cfg, args) {
 export async function readTasks(cfg) {
   const out = JSON.parse(await backlog(cfg, ["task", "list", "--json"]));
   return (out.tasks ?? []).filter((t) => !t.archived);
+}
+
+// <board_dir>/themes.json (themes.js); missing or broken = no themes, the board looks as before. -> { themes, why? }
+export async function readThemes(cfg) {
+  let raw = null;
+  try { raw = await readTextFile(`${cfg.board}/themes.json`); } catch { return { themes: [] }; }
+  return raw && raw.trim() ? parseThemes(raw) : { themes: [] };
 }
 
 // key: a status key (STATUS_KEYS), never a status name
