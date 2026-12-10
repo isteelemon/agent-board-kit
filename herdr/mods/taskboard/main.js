@@ -12,7 +12,10 @@
 //            Handing out and watching cost no tokens: only reviews and messages wake an agent.
 //   "board"  the agents (click: off -> pool -> reviewer -> manager -> off) and seven columns, To Do .. Done. Cards
 //            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (Obsidian, only with a
-//            vault), Done, Send back.
+//            vault), Done, Send back. A card that belongs to a Jira story carries a chip with the story key.
+//            With the strip's Stories tab (shared taskboard.view = "stories") the same part shows the Stories
+//            view instead: one folder per story card (label jira) with its progress, plus "No story"; a click
+//            opens the folder's cards with their status, a back button returns (stories.js has the rule).
 // User values (paths, owner name, status names, vault, Agent_Comms) come from local.json (data.js loadConfig).
 // Without it both parts show "not configured" and run nothing.
 import { View, div } from "gpui-kit";
@@ -20,6 +23,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, run, shared, setShared, layout, watchFolder, nextCommand, setBadge, agents, panes, checking } from "herdr";
 import { planNames } from "./names.js";
 import { planDoing } from "./doing.js";
+import { storyFolders, storyGroups } from "./stories.js";
 import {
   columns, loadConfig, readTasks, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
@@ -31,6 +35,7 @@ const C = {
   text: "#e7eef8", soft: "#c3ccda", muted: "#8b97aa", dim: "#5d6879", accent: "#e0a15a",
   working: "#5ce08a", blocked: "#ffc14d", done: "#4fd6e8", idle: "#8b97aa", red: "#ef7a85",
   mgr: "#b69cf0", mgrBg: "#241d36", rev: "#f08fc0", revBg: "#35202d", waitBg: "#2a2416", ownerBg: "#1d2a24",
+  story: "#8fb4ff", storyBg: "#1b2540",
 };
 const STATUS_COLOR = { working: C.working, blocked: C.blocked, done: C.done, idle: C.idle };
 const COL_COLOR = {
@@ -47,6 +52,7 @@ const REVIEWING = "taskboard.reviewing"; // shared: {id, at} the task the review
 const MESSAGING = "taskboard.messaging"; // shared: {at} while the manager handles Agent_Comms messages
 const DOING = "taskboard.doing"; // shared: {address: "TASK-n · keywords"} what each agent works on, for the office bubble (doing.js)
 const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the strip named after their task (names.js)
+const VIEW = "taskboard.view"; // shared: "stories" while the board part shows the Stories view, else the columns
 const SAFETY_MS = 15000;
 const AUTO_MS = 5000;
 const COOL_MS = 90000; // a worker just sent a task is left alone this long, while its status catches up
@@ -76,6 +82,9 @@ const SAMPLE_TASKS = [
   { id: "TASK-7", title: "Sample message", status: "Alex Review", labels: ["agent-comms"] },
   { id: "TASK-8", title: "Sample waiting", status: "Waiting", assignees: ["@t3"] },
   { id: "TASK-9", title: "Sample done", status: "Done", updatedAt: "2026-01-01 10:00" },
+  { id: "TASK-10", title: "ABC-101: Sample story", status: "Waiting", labels: ["jira"] },
+  { id: "TASK-10.1", title: "Sample sub-task", status: "In Progress", parentTaskId: "TASK-10", assignees: ["@t4"] },
+  { id: "TASK-11", title: "Sample fallback member (ABC-101)", status: "Done", updatedAt: "2026-01-02 10:00" },
 ];
 const oldest = (list) => list.slice().sort((a, b) => String(a.updatedAt ?? a.createdAt).localeCompare(String(b.updatedAt ?? b.createdAt)))[0];
 
@@ -97,6 +106,7 @@ export default class Taskboard extends View {
     this.round = null; // strip: the manager's messages round {files, at, agent, seenWorking}
     this.comms = []; // strip: Agent_Comms files for the owner nobody handled yet
     this.commsHold = 0; // strip: no messages round before this (ms)
+    this.openStory = null; // board, Stories view: the open folder (story card id, or "none"); null = all folders
     if (checking()) { // draw the configured board from samples; run no programs, start no timers
       this.cfg = configFrom(SAMPLE_CFG);
       this.tasks = SAMPLE_TASKS;
@@ -352,8 +362,18 @@ export default class Taskboard extends View {
 
   show(child) { run("layout.select", { stack: STAGE, child }); }
 
+  // the board part's two views: the status columns, or the Stories view (open: a folder to open there)
+  showBoard() { if (shared(VIEW) === "stories") setShared(VIEW, "columns"); this.show("taskboard"); }
+  showStories(open) {
+    if (open !== undefined) this.openStory = open;
+    if (shared(VIEW) !== "stories") setShared(VIEW, "stories");
+    this.show("taskboard");
+  }
+  storiesShown() { return this.stageActive() === "taskboard" && shared(VIEW) === "stories"; }
+
   command(c, cx) {
-    if (c === "board") this.show("taskboard");
+    if (c === "board") this.showBoard();
+    else if (c === "stories") { if (this.storiesShown()) this.showBoard(); else this.showStories(); }
     else if (c === "office") this.show("office-floor");
     else if (c === "toggle") this.show(this.stageActive() === "taskboard" ? "office-floor" : "taskboard");
     else if (c === "auto") { if (this.ok) setShared(AUTO, !shared(AUTO)); }
@@ -367,7 +387,8 @@ export default class Taskboard extends View {
 
   render() {
     if (this.cfg && !this.cfg.ok) return this.part === "strip" ? this.unconfiguredStrip() : this.unconfiguredBoard();
-    return this.part === "strip" ? this.strip() : this.board();
+    if (this.part === "strip") return this.strip();
+    return this.ok && shared(VIEW) === "stories" ? this.stories() : this.board();
   }
 
   unconfiguredStrip() {
@@ -415,18 +436,21 @@ export default class Taskboard extends View {
     const reviewing = shared(REVIEWING);
     const messaging = shared(MESSAGING);
     const comms = ok && !!this.cfg.comms;
-    const tab = (id, label, on, extra) => h_flex().id(`tb-${id}`).h_full().flex_none().px(10).gap(6).items_center().relative()
+    const stories = shared(VIEW) === "stories";
+    const tab = (id, label, on, extra, go) => h_flex().id(`tb-${id}`).h_full().flex_none().px(10).gap(6).items_center().relative()
       .cursor_pointer().font_family(SANS).text_size(12).text_color(on ? C.text : C.muted).hover((st) => st.text_color(C.text))
-      .on_click(() => this.show(id))
+      .on_click(go)
       .child(div().child(label))
       .children(extra)
       .child(div().absolute().bottom(0).left(6).right(6).h(2).rounded(1).bg(on ? C.accent : "#00000000"));
     const problem = this.problem ?? counts.problem;
     const pill = (n, text, color) => h_flex().gap(5).items_center().child(dot(color, 6)).child(mono(11, color, `${n} ${text}`));
     return this.noteLine(h_flex().id("tb-strip").size_full().px(8).gap(10).items_center().bg(C.strip).border_b(1).border_color(C.line)
-      .child(tab("office-floor", "◫ Office", active !== "taskboard", []))
-      .child(tab("taskboard", "▦ Board", active === "taskboard",
-        ready ? [div().px(5).rounded(8).bg(C.accent).text_color("#1a1206").text_size(10).font_weight(700).child(`${ready} ready`)] : []))
+      .child(tab("office-floor", "◫ Office", active !== "taskboard", [], () => this.show("office-floor")))
+      .child(tab("taskboard", "▦ Board", active === "taskboard" && !stories,
+        ready ? [div().px(5).rounded(8).bg(C.accent).text_color("#1a1206").text_size(10).font_weight(700).child(`${ready} ready`)] : [],
+        () => this.showBoard()))
+      .child(tab("stories", "▤ Stories", active === "taskboard" && stories, [], () => this.showStories()))
       .child(div().w(1).h(14).bg(C.line))
       .when(owner > 0, (el) => el.child(pill(owner, "for your review", C.blocked)))
       .when(waiting > 0, (el) => el.child(pill(waiting, "waiting on you", C.blocked)))
@@ -455,7 +479,15 @@ export default class Taskboard extends View {
       .child(mono(10, isMgr ? C.mgr : isRev ? C.rev : a.holds ? C.working : a.role === "pool" ? C.accent : C.dim, tag));
   }
 
-  card(t, agents, reviewing) {
+  // the story key chip on a card in the columns; a click opens the story's folder in the Stories view
+  storyChip(t, g) {
+    return div().id(`st-${t.id}`).flex_none().px(5).rounded(3).bg(C.storyBg).border(1).border_color(C.story)
+      .font_family(MONO).text_size(10).text_color(C.story).cursor_pointer().hover((st) => st.opacity(0.8))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.showStories(g.story); cx.notify(); })
+      .child(`▤ ${g.key ?? g.story}`);
+  }
+
+  card(t, agents, reviewing, groups) {
     const cfg = this.cfg;
     const S = cfg.statuses;
     const owner = cfg.owner;
@@ -464,6 +496,8 @@ export default class Taskboard extends View {
     const agent = who ? agents.find((a) => a.address === who) : null;
     const busy = this.busy[t.id];
     const facts = [];
+    const g = groups?.get(t.id);
+    if (g) facts.push(this.storyChip(t, g));
     if (t.priority) facts.push(h_flex().gap(4).items_center().child(dot(PRIO_COLOR[t.priority] ?? C.dim, 6)).child(mono(10, C.muted, t.priority)));
     if (t.acceptanceCriteriaCount) facts.push(mono(10, t.acceptanceCriteriaCompleted === t.acceptanceCriteriaCount ? C.working : C.muted, `AC ${t.acceptanceCriteriaCompleted}/${t.acceptanceCriteriaCount}`));
     if (t.isReady === false) facts.push(mono(10, C.red, `blocked by ${(t.dependencies ?? []).join(", ")}`));
@@ -516,6 +550,7 @@ export default class Taskboard extends View {
     const freeTasks = ok ? this.tasks.filter((t) => isFree(this.cfg, t)) : [];
     const freeAgents = available(agents, this.cooling);
     const reviewing = shared(REVIEWING);
+    const groups = ok ? storyGroups(this.tasks) : new Map();
     const column = ([key, status, label]) => {
       const list = sortTasks(this.tasks.filter((t) => t.status === status), key);
       const total = this.count(key);
@@ -526,7 +561,7 @@ export default class Taskboard extends View {
           .child(div().px(5).rounded(8).bg(C.raised).font_family(MONO).text_size(10).text_color(C.muted)
             .child(key === "done" && total > list.length ? `${list.length} of ${total}` : String(total))))
         .child(v_flex().id(`list-${key}`).w_full().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
-          .children(list.map((t) => this.card(t, agents, reviewing)))
+          .children(list.map((t) => this.card(t, agents, reviewing, groups)))
           .when(!list.length, (el) => el.child(div().py(14).w_full().flex().justify_center().font_family(SANS).text_size(12).text_color(C.dim)
             .child(key === "ready" ? "Move tasks here for agents." : "—"))));
     };
@@ -543,5 +578,92 @@ export default class Taskboard extends View {
       .when(!!this.note && Date.now() - this.note.at < 20000, (el) => el.child(mono(11, this.note.bad ? C.red : C.working, this.note.text)))
       // a plain flex row: h_flex centres its children, which would shrink each column to its header
       .child(div().w_full().flex_1().min_h(0).flex().flex_row().gap(10).children(ok ? columns(this.cfg).map(column) : []));
+  }
+
+  // ---- Stories view -------------------------------------------------------------------------------------------
+  // One folder per story card (label jira) and a "No story" folder; a click drills into a folder (its cards with
+  // their status), "← Stories" goes back. Grouping: stories.js. The columns view is untouched by it.
+
+  progress(f, width = null) {
+    const pct = f.total ? Math.round((100 * f.done) / f.total) : 0;
+    return h_flex().gap(8).items_center().when(!width, (el) => el.w_full())
+      .child(div().when(!!width, (el) => el.w(width)).when(!width, (el) => el.flex_1()).h(4).rounded(2).bg(C.raised)
+        .child(div().h_full().rounded(2).w(`${pct}%`).bg(f.total && f.done === f.total ? C.done : C.working)))
+      .child(mono(10, f.total && f.done === f.total ? C.done : C.muted, `${f.done} of ${f.total} done`));
+  }
+
+  folderTile(f) {
+    const none = f.id === null;
+    const closed = !none && f.status === this.cfg.statuses.done;
+    return v_flex().id(`fold-${f.id ?? "none"}`).w(270).flex_none().gap(6).px(10).py(8).rounded(6)
+      .bg(C.card).border(1).border_color(none ? C.line : C.story).when(closed, (el) => el.opacity(0.55))
+      .cursor_pointer().hover((st) => st.bg(C.hover))
+      .on_click((_e, cx) => { this.openStory = f.id ?? "none"; cx.notify(); })
+      .child(h_flex().w_full().gap(6).items_center()
+        .child(mono(12, none ? C.muted : C.story, none ? "▸ —" : `▸ ${f.key ?? f.id}`))
+        .child(div().flex_1())
+        .when(!none, (el) => el.child(mono(10, C.dim, `${f.id} · ${f.status}`))))
+      .child(div().font_family(SANS).text_size(13).text_color(none ? C.soft : C.text).child(f.title || f.id))
+      .child(this.progress(f));
+  }
+
+  memberRow(m, agents) {
+    const t = m.task;
+    const key = columns(this.cfg).find(([, status]) => status === t.status)?.[0];
+    const who = assignee(t);
+    const agent = who ? agents.find((a) => a.address === who) : null;
+    return h_flex().id(`mem-${t.id}`).w_full().flex_none().gap(10).px(10).py(6).rounded(5).items_center()
+      .bg(isIn(this.cfg, t, "waiting") ? C.waitBg : isIn(this.cfg, t, "owner_review") ? C.ownerBg : C.card).border(1).border_color(C.line)
+      .child(div().w(88).flex_none().child(mono(11, C.dim, t.id)))
+      .child(div().flex_1().min_w(0).truncate().font_family(SANS).text_size(13).text_color(C.text).child(t.title))
+      .when(!!m.how, (el) => el.child(mono(10, C.dim, m.how)))
+      .when(!!who, (el) => el.child(h_flex().gap(5).items_center()
+        .when(!!agent, (e) => e.child(dot(STATUS_COLOR[agent.status] ?? C.dim, 6)))
+        .child(mono(11, agent ? C.soft : C.muted, `@${who}`))))
+      .child(h_flex().w(130).flex_none().gap(6).items_center()
+        .child(dot(COL_COLOR[key] ?? C.dim, 7))
+        .child(mono(11, key ? C.soft : C.muted, t.status ?? "—")));
+  }
+
+  folderView(f, agents) {
+    const none = f.id === null;
+    const doneName = this.cfg.statuses.done;
+    // "No story" holds the whole history: only the newest Done cards there, like the Done column
+    const open = f.members.filter((m) => m.task.status !== doneName);
+    const done = f.members.filter((m) => m.task.status === doneName);
+    const shown = none ? open.concat(sortTasks(done.map((m) => m.task), "done").map((task) => ({ task, how: null }))) : f.members;
+    const hidden = f.members.length - shown.length;
+    return v_flex().w_full().flex_1().min_h(0).gap(8)
+      .child(h_flex().w_full().flex_none().gap(10).items_center()
+        .child(this.btn("st-back", "← Stories", "plain", (cx) => { this.openStory = null; cx.notify(); }))
+        .child(mono(13, none ? C.muted : C.story, none ? "No story" : (f.key ?? f.id)))
+        .when(!none, (el) => el.child(div().min_w(0).truncate().font_family(SANS).text_size(14).text_color(C.text).child(f.title)))
+        .when(!none, (el) => el.child(mono(10, C.dim, `${f.id} · ${f.status}`)))
+        .child(div().flex_1())
+        .child(this.progress(f, 120)))
+      .child(v_flex().id(`fold-list-${f.id ?? "none"}`).w_full().flex_1().min_h(0).gap(6).overflow_y_scrollbar()
+        .children(shown.map((m) => this.memberRow(m, agents)))
+        .when(hidden > 0, (el) => el.child(mono(11, C.dim, `+ ${hidden} older ${doneName}`)))
+        .when(!f.members.length, (el) => el.child(div().py(14).w_full().flex().justify_center().font_family(SANS).text_size(12).text_color(C.dim)
+          .child(none ? "Every card belongs to a story." : "No cards for this story yet (create them with -p <story card>)."))));
+  }
+
+  stories() {
+    const agents = agentList(this.cfg, this.tasks);
+    const { folders, none } = storyFolders(this.tasks, this.cfg.statuses.done, columns(this.cfg).map(([, status]) => status));
+    const open = this.openStory === "none" ? none : this.openStory ? folders.find((f) => f.id === this.openStory) ?? null : null;
+    return v_flex().id("tb-stories-view").size_full().bg(C.bg).px(14).pt(10).pb(8).gap(10)
+      .child(h_flex().w_full().flex_none().gap(10).items_center()
+        .child(mono(10, C.dim, "STORIES"))
+        .child(mono(10, C.muted, `${folders.length} ${folders.length === 1 ? "story" : "stories"} · ${none.total} without a story`))
+        .child(div().flex_1())
+        .child(mono(10, C.dim, "a story is a card with label jira; its cards are sub-tasks (-p) or name its key")))
+      .when(!!this.problem, (el) => el.child(mono(11, C.red, `backlog: ${this.problem}`)))
+      .when(!!this.note && Date.now() - this.note.at < 20000, (el) => el.child(mono(11, this.note.bad ? C.red : C.working, this.note.text)))
+      .child(open ? this.folderView(open, agents)
+        : v_flex().id("st-folders").w_full().flex_1().min_h(0).overflow_y_scrollbar()
+          .child(div().w_full().flex().flex_row().flex_wrap().gap(10)
+            .children(folders.map((f) => this.folderTile(f)))
+            .child(this.folderTile(none))));
   }
 }
