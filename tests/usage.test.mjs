@@ -1,6 +1,6 @@
-// Tests for herdr/mods/office/usage.js: node tests/usage.test.mjs
+// Tests for herdr/mods/usage-clock/usage.js: node tests/usage.test.mjs
 import assert from "node:assert/strict";
-import { parseUsage, usageView, levelOf, usageSpot, USAGE_SIZE, USAGE_WIDTH } from "../herdr/mods/office/usage.js";
+import { parseUsage, usageView, levelOf } from "../herdr/mods/usage-clock/usage.js";
 
 const now = Date.UTC(2026, 11, 10, 10, 0, 0), s = now / 1000;
 const mk = (written, five, seven, fiveReset = s + 3600, sevenReset = s + 86400) => JSON.stringify({
@@ -16,11 +16,4 @@ v = usageView(parseUsage(mk(s - 20000, 30, 12, s - 100)), now); // 5h window pas
 assert.equal(v.pct, null); assert.equal(v.shift, "–"); assert.equal(v.week, 12);
 assert.equal(usageView(parseUsage("not json"), now).has, false);
 assert.equal(usageView(parseUsage("{}"), now).has, false);
-// size: the dial at least double the TASK-64 dial (52), the neon sign at least 108 wide and 72 high
-assert.ok(USAGE_SIZE.clock >= 104 && USAGE_SIZE.posterW >= 108 && USAGE_SIZE.h >= 72);
-assert.equal(USAGE_WIDTH, USAGE_SIZE.clock + USAGE_SIZE.gap + USAGE_SIZE.posterW);
-// place: the pair is centred between the wall edges, hidden when the wall is too narrow for the whole pair
-assert.equal(usageSpot(0, USAGE_WIDTH - 1, 16), null);
-const spot = usageSpot(100, 100 + USAGE_WIDTH + 40, 16);
-assert.deepEqual(spot, { x: 120, y: 16, ...USAGE_SIZE });
 console.log("ok");

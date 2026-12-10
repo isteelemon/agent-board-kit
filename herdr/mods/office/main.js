@@ -24,7 +24,6 @@ import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
-import { parseUsage } from "./usage.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
@@ -122,7 +121,6 @@ export default class Office extends View {
     this.clocks = null;
     this.ticks = 0;
     this.refreshing = false;
-    this.usage = null; // usage.json (usage.js), read every 30 s
     this.title = "";
     this.reading = false;
     this.trust = null;
@@ -222,7 +220,6 @@ export default class Office extends View {
       for (const [cwd, counts] of Object.entries(DEMO_READS.dirt)) this.dirt.set(cwdKey(null, cwd), counts);
     }
     cx.timer.every(2000, (cx2) => this.tick(cx2));
-    cx.spawn(async (cx2) => { await this.readUsage(); cx2.notify(); });
     // Themes: the shipped folders and the person's own, now and every few seconds.
     this.findThemes(cx);
     cx.timer.every(5000, (cx2) => this.findThemes(cx2));
@@ -365,26 +362,12 @@ export default class Office extends View {
     if (this.ticks % 2 === 0) this.readCommands(cx);
     if (this.ticks % 15 === 0) {
       cx.spawn(async (cx2) => {
-        await this.readUsage();
         await this.refreshSlow();
         this.publish();
         cx2.notify();
       });
     }
     cx.notify();
-  }
-
-  // The session-limit file of the board's usage statusline (docs/CONTRACT.md section 14): <board_dir>/usage/usage.json,
-  // board_dir from this mod's local.json. No local.json, usage_clock false or no file: no clock.
-  async readUsage() {
-    let board = "";
-    try {
-      const cfg = JSON.parse(await readTextFile(`${appHome().replace(/\\/g, "/")}/mods/office/local.json`));
-      if (cfg.usage_clock !== false && typeof cfg.board_dir === "string") board = cfg.board_dir.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-    } catch { /* not configured */ }
-    if (!board) { this.usage = null; return; }
-    // a failed or half-written read keeps the last value (greyed by usage.js once it is old)
-    try { this.usage = parseUsage(await readTextFile(`${board}/usage/usage.json`)) ?? this.usage; } catch { /* no file yet */ }
   }
 
   async refreshSlow() {
