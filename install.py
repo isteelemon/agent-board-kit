@@ -710,11 +710,6 @@ def build_plan(args, paths: Paths) -> Plan:
                 continue
             installed_hooks.add(f.name)
             plan_file(plan, paths.claude / "hooks" / f.name, f.read_bytes())
-    agents = source(plan, "claude/agents")
-    if agents:
-        for f in sorted(agents.glob("*.md.tmpl")):
-            text = render(f.read_text(encoding="utf-8"), values, flags, f"claude/agents/{f.name}")
-            plan_file(plan, paths.claude / "agents" / f.name[:-5], text.encode("utf-8"))
     plan_settings(plan, values, flags, installed_hooks)
     plan_claude_md(plan, values, flags)
 
