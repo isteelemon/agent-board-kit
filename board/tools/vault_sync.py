@@ -10,7 +10,14 @@ Writes into <vault_dir>/<vault_backlog_folder>/:
   Tasks/<TASK-n> <title>.md   one mirrored note per task (overwritten, except the
                               "## Vault notes" section, which is kept)
   Backlog Log.md              every status change ever seen, newest first (generated)
+  Stories.md                  the board grouped by Jira story, plus "No story" (generated)
   Backlog.md                  dataview index; created once, never overwritten
+
+Stories: a card with label `jira` is a story card; its key is the KEY-nnnn at the start of its
+title. A card belongs to a story if its parent (Backlog.md sub-task) is a story card, otherwise
+if its title contains a story card's key on word boundaries (first match in the title wins). A
+story card belongs to no story. Story notes list their tasks with status; member notes link
+their story (frontmatter `story:` and the meta line). Same rule as the taskboard's Stories view.
 
 Status history lives in <board_dir>/.vault-sync/state.json, so the vault notes can
 be regenerated from scratch at any time.
@@ -81,6 +88,9 @@ PRESERVE_HEADING = "## Vault notes"
 PRESERVE_PLACEHOLDER = "_Anything written under this heading survives the sync._"
 TASK_DIRS = [BACKLOG_DIR / "tasks", BACKLOG_DIR / "completed", BACKLOG_DIR / "archive" / "tasks"]
 BAD_FILENAME_CHARS = re.compile(r'[\\/:*?"<>|#^\[\]]')
+STORY_LABEL = "jira"
+# ASCII word boundaries, so Python matches exactly what JavaScript's \b matches in the taskboard mod
+STORY_KEY_AT_START = re.compile(r"^\s*([A-Z][A-Z0-9_]*-\d+)\b", re.ASCII)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -201,6 +211,51 @@ def read_file_status(path: Path | None) -> str | None:
     return m.group(1) if m else None
 
 
+# --------------------------------------------------------------------------- stories
+
+def id_sort_key(task_id: str) -> tuple[int, ...]:
+    """TASK-13 < TASK-13.1 < TASK-13.2 < TASK-14 (numeric parts, not text)."""
+    return tuple(int(n) for n in re.findall(r"\d+", task_id))
+
+
+def story_key(t: dict) -> str | None:
+    m = STORY_KEY_AT_START.match(t.get("title") or "")
+    return m.group(1) if m else None
+
+
+def is_story(t: dict) -> bool:
+    return STORY_LABEL in (str(label).lower() for label in t.get("labels") or [])  # as claim.py and the import
+
+
+def story_groups(tasks: dict[str, dict]) -> dict[str, tuple[str, str]]:
+    """Grouping rule of the spec (point 2), the one place for it in Python.
+
+    tasks: card id -> card (Backlog.md JSON: title, labels, parentTaskId).
+    Returns card id -> (story card id, "sub-task" | "title key") for every card that belongs to a
+    story; story cards and cards without a story are absent. If two story cards carry the same
+    key, the lower ID owns it.
+    """
+    stories = {tid for tid, t in tasks.items() if is_story(t)}
+    owner: dict[str, str] = {}
+    for tid in sorted(stories, key=id_sort_key):
+        key = story_key(tasks[tid])
+        if key:
+            owner.setdefault(key, tid)
+    # one alternation, longest key first; \b on both sides keeps ABC-44 out of ABC-4400
+    pattern = (re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(owner, key=len, reverse=True))
+                          + r")\b", re.ASCII) if owner else None)
+    groups: dict[str, tuple[str, str]] = {}
+    for tid, t in tasks.items():
+        if tid in stories:
+            continue
+        parent = t.get("parentTaskId")
+        if parent in stories:
+            groups[tid] = (parent, "sub-task")
+        elif pattern and (m := pattern.search(t.get("title") or "")):
+            groups[tid] = (owner[m.group(1)], "title key")
+    return groups
+
+
 # --------------------------------------------------------------------------- rendering
 
 def existing_vault_notes(path: Path) -> str:
@@ -216,8 +271,25 @@ def existing_vault_notes(path: Path) -> str:
     return kept or PRESERVE_PLACEHOLDER
 
 
+def member_status(t: dict) -> str:
+    return t["board_status"] + (" (archived)" if t.get("archived") else "")
+
+
+def story_progress(members: list[dict]) -> str:
+    """'x of y done' over the cards still on the board (the taskboard sees only those)."""
+    live = [m for m in members if not m.get("archived")]
+    return f"{sum(m['board_status'] == DONE for m in live)} of {len(live)} done"
+
+
+def story_task_lines(members: list[tuple[str, str]], tasks: dict[str, dict], names: dict[str, str]) -> list[str]:
+    """members: (card id, how) sorted by ID; one list line per card, no checkboxes."""
+    return [f"- [[{names[mid]}]] · {member_status(tasks[mid])} · {how}" for mid, how in members]
+
+
 def render_task(t: dict, names: dict[str, str], blocks: list[str], history: list[dict],
-                body: str, keep: str) -> str:
+                body: str, keep: str, story: tuple[str, str] | None = None,
+                members: list[tuple[str, str]] | None = None, tasks: dict[str, dict] | None = None) -> str:
+    """story: (story card id, how) if this card belongs to one; members: this story card's tasks."""
     wikilinks = sorted(set(re.findall(r"\[\[([^\]|#]+)", body)))
     refs = t.get("references") or []
     docs = t.get("documentation") or []
@@ -247,6 +319,12 @@ def render_task(t: dict, names: dict[str, str], blocks: list[str], history: list
     if done_at:
         fm.append(f"done: {done_at[:10]}")
     fm.append(f"ready: {'true' if t.get('isReady') else 'false'}")
+    if members is not None and story_key(t):
+        fm.append(f"story_key: {yaml_str(story_key(t))}")
+    if story:
+        fm.append(f'story: "[[{names[story[0]]}]]"')
+        if story_key(tasks[story[0]]):
+            fm.append(f"story_key: {yaml_str(story_key(tasks[story[0]]))}")
     if deps:
         fm.append("depends_on:")
         fm += [f'  - "[[{names.get(d, d)}]]"' for d in deps]
@@ -265,6 +343,8 @@ def render_task(t: dict, names: dict[str, str], blocks: list[str], history: list
         meta.append(f"**Priority:** {t['priority']}")
     if t.get("labels"):
         meta.append("**Labels:** " + ", ".join(t["labels"]))
+    if story:
+        meta.append(f"**Story:** [[{names[story[0]]}]]" + (" (by title key)" if story[1] == "title key" else ""))
     if deps:
         meta.append("**Depends on:** " + ", ".join(f"[[{names.get(d, d)}]]" for d in deps))
     if blocks:
@@ -272,6 +352,13 @@ def render_task(t: dict, names: dict[str, str], blocks: list[str], history: list
     out += [" · ".join(meta), ""]
     if body:
         out += [body, ""]
+    if members is not None:
+        out += ["## Story tasks", ""]
+        if members:
+            out += [story_progress([tasks[mid] for mid, _ in members]) + ".", ""]
+            out += story_task_lines(members, tasks, names) + [""]
+        else:
+            out += ["No tasks for this story yet.", ""]
     out += ["## Status history", ""]
     for e in history:
         frm = f"{e['from']} → " if e.get("from") else "created as "
@@ -297,6 +384,30 @@ def render_log(events: list[dict], names: dict[str, str]) -> str:
     return "\n".join(out) + "\n"
 
 
+def render_stories(tasks: dict[str, dict], groups: dict[str, tuple[str, str]], names: dict[str, str]) -> str:
+    out = ["---", "type: index", "tags: [backlog]", "---", "# Stories", "",
+           "The task board grouped by Jira story: story cards (label `jira`), their sub-tasks and the cards "
+           "that name the story's key in their title. Generated by "
+           f"`tools/vault_sync.py` in `{ROOT.as_posix()}`; do not edit.", ""]
+    by_story: dict[str, list[tuple[str, str]]] = {}
+    for mid, (sid, how) in groups.items():
+        by_story.setdefault(sid, []).append((mid, how))
+    for sid in sorted((tid for tid, t in tasks.items() if is_story(t)), key=id_sort_key):
+        story = tasks[sid]
+        members = sorted(by_story.get(sid, []), key=lambda m: id_sort_key(m[0]))
+        out += [f"## {story['title']}", "",
+                f"Story card: [[{names[sid]}]] · {member_status(story)} · "
+                + story_progress([tasks[mid] for mid, _ in members]), ""]
+        out += story_task_lines(members, tasks, names) if members else ["No tasks for this story yet."]
+        out.append("")
+    loose = sorted((tid for tid, t in tasks.items()
+                    if not is_story(t) and tid not in groups and not t.get("archived")), key=id_sort_key)
+    out += ["## No story", "", "Cards on the board that belong to no story (archived ones left out).", ""]
+    out += [f"- [[{names[tid]}]] · {tasks[tid]['board_status']}" for tid in loose] or ["None."]
+    out += ["", "## References", "", "- [[Backlog]]"]
+    return "\n".join(out) + "\n"
+
+
 INDEX = """---
 type: index
 tags: [moc, backlog]
@@ -307,7 +418,7 @@ Mirror of the personal task board ([Backlog.md](https://github.com/MrLesk/Backlo
 
 Board tasks link their topic notes through `related:`, so they show up as backlinks there. Acceptance criteria are rendered as ☐/☑ glyphs, not checkboxes, so task plugins don't pick them up.
 
-Change history: [[Backlog Log]].
+Change history: [[Backlog Log]]. Grouped by Jira story: [[Stories]].
 
 ## Open decisions
 ```dataview
@@ -398,6 +509,15 @@ def sync() -> None:
         for d in v["task"].get("dependencies") or []:
             blocks.setdefault(d, []).append(tid)
 
+    # stories: grouped over every mirrored card (live and archived); deleted cards take no part
+    cards = {tid: v["task"] for tid, v in known.items() if v["task"].get("board_status") != "Deleted"}
+    groups = story_groups(cards)
+    members_of: dict[str, list[tuple[str, str]]] = {tid: [] for tid, t in cards.items() if is_story(t)}
+    for mid, (sid, how) in groups.items():
+        members_of[sid].append((mid, how))
+    for lst in members_of.values():
+        lst.sort(key=lambda m: id_sort_key(m[0]))
+
     written = 0
     for tid, v in known.items():
         target = TASK_OUT / f"{names[tid]}.md"
@@ -409,12 +529,15 @@ def sync() -> None:
                 log(f"renamed {old} -> {target.name}")
         history = [e for e in events if e["id"] == tid]
         content = render_task(v["task"], names, sorted(blocks.get(tid, [])), history,
-                              v.get("body", ""), existing_vault_notes(target))
+                              v.get("body", ""), existing_vault_notes(target),
+                              story=groups.get(tid), members=members_of.get(tid), tasks=cards)
         if write_if_changed(target, content):
             written += 1
         v["file"] = target.name
 
     if write_if_changed(OUT / "Backlog Log.md", render_log(events, names)):
+        written += 1
+    if write_if_changed(OUT / "Stories.md", render_stories(cards, groups, names)):
         written += 1
     index = OUT / "Backlog.md"
     if not index.exists():
