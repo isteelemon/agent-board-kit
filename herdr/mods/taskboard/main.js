@@ -282,7 +282,7 @@ export default class Taskboard extends View {
         this.say(`${got.id} → @${agent}: starting ${runTag(run)}…`);
         cx.notify();
         try {
-          await sendRun(agent, run, workerPrompt(got.id, agent, this.cfg), sleeper(cx));
+          await sendRun(agent, run, workerPrompt(got.id, agent, this.cfg), sleeper(cx), this.cfg.usageSettings);
           this.cooling[agent] = Date.now() + COOL_MS;
           this.say(`${got.id} → @${agent} (${runTag(run)})`);
           ok = true;
@@ -361,7 +361,7 @@ export default class Taskboard extends View {
     if (!t) return;
     const run = runFor(t, rv.labels); // the ticket's override, else the reviewer's default; no Opus cap for the reviewer
     try {
-      await sendRun(rv.address, run, reviewerPrompt(t.id, assignee(t), this.cfg), sleeper(cx));
+      await sendRun(rv.address, run, reviewerPrompt(t.id, assignee(t), this.cfg), sleeper(cx), this.cfg.usageSettings);
     } catch (e) {
       this.cooling[rv.address] = Date.now() + COOL_MS; // not again on the next tick
       throw new Error(`couldn't start the reviewer for ${t.id}: ${e.message ?? e}`);

@@ -34,6 +34,7 @@ board/
   tools/vault_check.py
   tools/vault_sync.py
   tools/import_jira_csv.py
+  tools/usage_statusline.py   statusline command of board-started agents (section 14)
   templates/config.yml.tmpl
   templates/manager/MANAGER.md.tmpl
   templates/manager/REVIEWER.md.tmpl
@@ -57,6 +58,7 @@ The three role files sit in `templates/manager/` because they are installed to `
 | `herdr/mods/<mod>/` | `~/.config/herdr-app/mods/<mod>/`, plus a rendered `local.json` per board mod (section 5) |
 | `herdr/keys.add.json` | merged into `~/.config/herdr-app/keys.json` |
 | `board/tools/*.py` | `<board_dir>/tools/` |
+| (rendered by install.py) | `<board_dir>/usage/settings.json`, the `--settings` file of section 14 (not with `usage_clock` false) |
 | `board/templates/config.yml.tmpl` | `<board_dir>/backlog/config.yml` |
 | `board/templates/manager/*.md.tmpl` | `<board_dir>/manager/*.md` (`COMMS.md` only with Agent_Comms on) |
 | `claude/hooks/*.sh` | `~/.claude/hooks/` (`agent-comms-check.sh` only with Agent_Comms on) |
@@ -90,6 +92,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `agent_comms_project_dirs` | list of paths or null | the Agent_Comms hook runs only in sessions started in (or below) these folders; null = every session | default `null` |
 | `obsidian_exe` | path or null | Obsidian program the taskboard's "Open review" starts on Windows; null = the standard per-user install (`~/AppData/Local/Programs/Obsidian/Obsidian.exe`). macOS/Linux use `open`/`xdg-open` | default `null` |
 | `browser_port` | integer | port of the Backlog.md web view (`backlog browser`) that the taskboard's Details button opens (`http://127.0.0.1:<port>/board/<TASK-n>`) and starts when the port doesn't answer; a value that is not a port number (1-65535) makes Details report it and start nothing | default `6420` |
+| `usage_clock` | boolean | the office's session-limit wall clock and its data path (section 14); `false` = board agents start without `--settings`, `install.py` writes no usage settings | default `true` |
 | `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
@@ -325,3 +328,27 @@ at each hand-out and reviewer round; nothing types `/model` or `/effort`, and no
   label only.
 - **herdr:** labels are read with `hc get --json <t>` (config `hc_exe`, else `hc` on PATH). Without `hc`, or for
   an unknown terminal, the agent's labels count as unset (stderr says so).
+
+## 14. Usage clock (session limit)
+
+Decided by the owner on 2026-12-10. The office lounge shows how much of Claude's 5-hour session limit is used.
+The data is Claude Code's statusLine `rate_limits`, which a Team login gets after the first response.
+
+- **Data path:** the taskboard starts every board agent's Claude (hand-out and reviewer round, section 13) with
+  `--settings "<board_dir>/usage/settings.json"`, which holds only
+  `statusLine: { type: "command", command: "<python> -I <board_dir>/tools/usage_statusline.py", padding: 0,
+  refreshInterval: 30 }`. `--settings` lasts one session, so `~/.claude/settings.json` is never touched and the
+  owner's own sessions show no statusline. `usage_clock: false` leaves the flag out.
+- **Writer** (`usage_statusline.py`, stdlib, never fails a session): reads the statusLine JSON on stdin and writes
+  `<board_dir>/usage/usage.json` through a temp file and `os.replace` (a failed replace is skipped):
+  `{ "written_at": <epoch s>, "five_hour": { "used_percentage": 0-100, "resets_at": <epoch s> }, "seven_day": { ... } }`.
+  A payload without `rate_limits` writes nothing; a window missing on its own keeps its last value. All agents
+  share one account, last write wins. It prints one footer line, `context: N% | 5h N% | 7d N%`.
+  `AGENT_BOARD_USAGE_FILE` overrides the output path (tests).
+- **Office** (`herdr/mods/office/usage.js`, drawn in the lounge between the coffee machine and the bookshelf,
+  read from `<board_dir>/usage/usage.json` every 30 s through `local.json`'s `board_dir`; no clock without the
+  file or with `usage_clock: false`):
+  - **Clock:** a dial filling with the 5h used %, green < 50, yellow < 80, red >= 80.
+  - **Poster:** "Shift change HH:MM" (local time the 5h window resets, the next window starts) and "Week N%".
+  - **No fresh data** (`written_at` older than 120 s, i.e. no board agent running): the dial and numbers are grey
+    with "as of HH:MM" (the write time). A window whose `resets_at` has passed shows "–".

@@ -66,6 +66,8 @@ export function configFrom(cfg, path = "local.json") {
     obsidian: str(cfg.obsidian_exe), // null: Windows uses the standard per-user install path (openInObsidian)
     browserPort: port(cfg.browser_port) ?? BROWSER_PORT, // the Backlog.md web view (Details)
     // set but not a port number: Details says so and starts nothing (unset or null = the default)
+    // the usage clock's per-session Claude settings (usage_statusline.py via `claude --settings`); null: off
+    usageSettings: cfg.usage_clock === false ? null : `${dir(cfg.board_dir)}/usage/settings.json`,
     browserPortBad: cfg.browser_port != null && port(cfg.browser_port) === null ? String(cfg.browser_port) : null,
     statuses,
   };
@@ -334,7 +336,7 @@ async function terminal(address) {
 
 // run: { model, effort } (models.js). sleep(ms): a cx.timer wait. Resolves once the new Claude waits for input
 // and model_now is written; throws with the reason otherwise (the caller gives the task back).
-export async function restartClaude(address, run, sleep) {
+export async function restartClaude(address, run, sleep, settings = null) {
   let j = await terminal(address);
   if (!isClaude(j)) throw new Error(`${address} doesn't run Claude Code (${j?.foreground?.name ?? "no program"})`);
   await keys(address, ["/", "e", "x", "i", "t", "enter"]);
@@ -344,7 +346,7 @@ export async function restartClaude(address, run, sleep) {
     j = await terminal(address);
     if (j.state !== "live") throw new Error(`${address} ended with Claude (its program was Claude, not a shell); start it again by hand`);
   }
-  await keys(address, [...typedKeys(startLine(run)), "enter"]);
+  await keys(address, [...typedKeys(startLine(run, settings)), "enter"]);
   for (let waited = 0; !ready(j); waited += STEP_MS) {
     if (waited >= START_WAIT_MS) throw new Error(`Claude in ${address} wasn't ready within ${START_WAIT_MS / 1000} s; see its tab`);
     if (j?.status?.state === "blocked" && isClaude(j)) throw new Error(`Claude in ${address} asks something at start; see its tab`);
@@ -357,7 +359,7 @@ export async function restartClaude(address, run, sleep) {
 }
 
 // a hand-out or reviewer round: a new Claude with the run's model and effort, then the prompt
-export async function sendRun(address, run, text, sleep) {
-  await restartClaude(address, run, sleep);
+export async function sendRun(address, run, text, sleep, settings = null) {
+  await restartClaude(address, run, sleep, settings);
   await send(address, text);
 }

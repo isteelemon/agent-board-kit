@@ -18,6 +18,7 @@ import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec } from "./collapse.js";
 import { exitPlan } from "./exit.js";
+import { usageView, GREY } from "./usage.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -863,6 +864,30 @@ const BACKDROP_H = 900;
 const VIEWSCREEN_PAD = 150;
 const VIEWSCREEN_RATIO = 5.5;
 
+// The wall clock: a ring of dots lit in proportion to the 5h used % (green/yellow/red, grey without fresh data),
+// the % in its middle; next to it the poster "Shift change HH:MM" and the weekly %.
+const DOTS = 20;
+function usageWall(spot, v) {
+  const R = spot.clock / 2 - 5, lit = v.pct === null ? 0 : Math.round((v.pct / 100) * DOTS);
+  const dots = Array.from({ length: DOTS }, (_, i) => {
+    const a = (i / DOTS) * 2 * Math.PI - Math.PI / 2; // starts at twelve o'clock, runs clockwise
+    return div().absolute().left(spot.clock / 2 + R * Math.cos(a) - 2).top(spot.clock / 2 + R * Math.sin(a) - 2).w(4).h(4).rounded(2).bg(i < lit ? v.color : "#2c3644");
+  });
+  const px = spot.x + spot.clock + spot.gap;
+  const small = (text, color, size = 8) => div().text_size(size).text_color(color).child(text);
+  return div().id("usage-wall").absolute().left(0).top(0)
+    .tooltip(v.stale ? `5-hour limit, as of ${v.asOf}` : "5-hour session limit used")
+    .child(div().absolute().left(spot.x).top(spot.y).w(spot.clock).h(spot.clock).rounded(spot.clock / 2).bg("#141a22").border(1).border_color("#3a4656")
+      .children(dots)
+      .child(div().absolute().left(0).top(spot.clock / 2 - 7).w(spot.clock).h(14).flex().justify_center().text_size(10).font_weight(700).text_color(v.color)
+        .child(v.pct === null ? "–" : `${Math.round(v.pct)}%`)))
+    .child(v_flex().absolute().left(px).top(spot.y).w(spot.posterW).h(spot.h).p(4).gap(2).rounded(3).bg("#e8dfc6").border(1).border_color("#b9ad88")
+      .child(small("SHIFT CHANGE", "#6b5f3e", 7))
+      .child(small(v.shift, "#2b2518", 13).font_weight(700))
+      .child(small(v.week === null ? "Week –" : `Week ${v.week}%`, "#6b5f3e"))
+      .when(v.stale, (p) => p.child(small(`as of ${v.asOf}`, GREY, 7))));
+}
+
 export function drawFloor(model, view) {
   // Layout works in unscaled units; the builders scale everything. At the
   // normal size K, unless the pane is too short for the office: then the
@@ -920,6 +945,8 @@ export function drawFloor(model, view) {
       .loop("top", { from: scene.coffee.y + 52, to: scene.coffee.y + 38, period: 2900 })
       .loop("opacity", { from: 0.5, to: 0, period: 2900 }))
     .child(image(art("shelf")).absolute().left(scene.shelf.x).top(scene.shelf.y).w(scene.shelf.w).h(scene.shelf.h))
+    // The session-limit clock and its poster on the wall between the coffee machine and the shelf (usage.js)
+    .when(!!scene.usage && !!view.usage, (el) => el.child(usageWall(scene.usage, usageView(view.usage, Date.now()))))
     // A theme's viewscreen: the big screen at the front of the bridge.
     .when(!!scene.bridge && hasArt("viewscreen"), (el) => {
       const b = scene.bridge;
