@@ -366,7 +366,13 @@ The data is Claude Code's statusLine `rate_limits`, which a Team login gets afte
 - **Office** (`herdr/mods/office/usage.js`, drawn in the lounge between the coffee machine and the bookshelf,
   read from `<board_dir>/usage/usage.json` every 30 s through `local.json`'s `board_dir`; no clock without the
   file or with `usage_clock: false`):
-  - **Clock:** a dial filling with the 5h used %, green < 50, yellow < 80, red >= 80.
+  - **Clock:** a dial filling with the 5h used %, green < 50, yellow < 80, red >= 80. 104 units across (TASK-74,
+    twice the TASK-64 size of 52); dots and text scale with it.
   - **Poster:** "Shift change HH:MM" (local time the 5h window resets, the next window starts) and "Week N%".
+    108 x 120 units (TASK-74, twice the 54 x 60 of TASK-64); the poster text scales with it.
+  - **Size and place (TASK-74):** `usage.js` `USAGE_SIZE` and `usageSpot(wallL, wallR, top)` own the geometry. The
+    pair is one unit: clock, 12 gap, poster, 224 wide in all. `place.js` puts it at the lounge's top (lounge y + 16,
+    so the poster ends above the couch) between the coffee machine and the bookshelf, centred. **Hide rule:** when the
+    wall between them is narrower than 224 units, no pair is drawn (never squeezed).
   - **No fresh data** (`written_at` older than 120 s, i.e. no board agent running): the dial and numbers are grey
     with "as of HH:MM" (the write time). A window whose `resets_at` has passed shows "–".

@@ -868,20 +868,21 @@ const VIEWSCREEN_RATIO = 5.5;
 // the % in its middle; next to it the poster "Shift change HH:MM" and the weekly %.
 const DOTS = 20;
 function usageWall(spot, v) {
-  const R = spot.clock / 2 - 5, lit = v.pct === null ? 0 : Math.round((v.pct / 100) * DOTS);
+  // Dots, text and paddings scale with the spot: S = 1 at the TASK-64 size (clock 52), 2 now.
+  const S = spot.clock / 52, dot = 2 * S, R = spot.clock / 2 - 5 * S, lit = v.pct === null ? 0 : Math.round((v.pct / 100) * DOTS);
   const dots = Array.from({ length: DOTS }, (_, i) => {
     const a = (i / DOTS) * 2 * Math.PI - Math.PI / 2; // starts at twelve o'clock, runs clockwise
-    return div().absolute().left(spot.clock / 2 + R * Math.cos(a) - 2).top(spot.clock / 2 + R * Math.sin(a) - 2).w(4).h(4).rounded(2).bg(i < lit ? v.color : "#2c3644");
+    return div().absolute().left(spot.clock / 2 + R * Math.cos(a) - dot).top(spot.clock / 2 + R * Math.sin(a) - dot).w(dot * 2).h(dot * 2).rounded(dot).bg(i < lit ? v.color : "#2c3644");
   });
   const px = spot.x + spot.clock + spot.gap;
-  const small = (text, color, size = 8) => div().text_size(size).text_color(color).child(text);
+  const small = (text, color, size = 8) => div().text_size(size * S).text_color(color).child(text);
   return div().id("usage-wall").absolute().left(0).top(0)
     .tooltip(v.stale ? `5-hour limit, as of ${v.asOf}` : "5-hour session limit used")
     .child(div().absolute().left(spot.x).top(spot.y).w(spot.clock).h(spot.clock).rounded(spot.clock / 2).bg("#141a22").border(1).border_color("#3a4656")
       .children(dots)
-      .child(div().absolute().left(0).top(spot.clock / 2 - 7).w(spot.clock).h(14).flex().justify_center().text_size(10).font_weight(700).text_color(v.color)
+      .child(div().absolute().left(0).top(spot.clock / 2 - 7 * S).w(spot.clock).h(14 * S).flex().justify_center().text_size(10 * S).font_weight(700).text_color(v.color)
         .child(v.pct === null ? "–" : `${Math.round(v.pct)}%`)))
-    .child(v_flex().absolute().left(px).top(spot.y).w(spot.posterW).h(spot.h).p(4).gap(2).rounded(3).bg("#e8dfc6").border(1).border_color("#b9ad88")
+    .child(v_flex().absolute().left(px).top(spot.y).w(spot.posterW).h(spot.h).p(4 * S).gap(2 * S).rounded(3 * S).bg("#e8dfc6").border(1).border_color("#b9ad88")
       .child(small("SHIFT CHANGE", "#6b5f3e", 7))
       .child(small(v.shift, "#2b2518", 13).font_weight(700))
       .child(small(v.week === null ? "Week –" : `Week ${v.week}%`, "#6b5f3e"))
