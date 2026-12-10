@@ -80,11 +80,14 @@ export async function readTasks(cfg) {
 // key: a status key (STATUS_KEYS), never a status name
 export const moveTask = (cfg, id, key, extra = []) => backlog(cfg, ["task", "edit", id, "-s", cfg.statuses[key], ...extra]);
 
+// the task claim.py reports ("CLAIMED TASK-n ..."); sub-task IDs stay whole (TASK-13.1, not TASK-13)
+export const claimedId = (stdout) => /CLAIMED (TASK-\d+(?:\.\d+)*)/i.exec(stdout ?? "")?.[1] ?? null;
+
 // claim.py: exit 0 claimed, 3 nothing free / not free, else an error
 export async function claim(cfg, agent, taskId) {
   const args = ["-I", `${cfg.board}/tools/claim.py`, "--agent", agent, ...(taskId ? ["--task", taskId] : [])];
   const r = await exec(cfg.python, args, { cwd: cfg.board, timeout: 60000 });
-  const id = /CLAIMED (TASK-\d+)/i.exec(r.stdout ?? "")?.[1] ?? null;
+  const id = claimedId(r.stdout);
   return { ok: r.code === 0 && !!id, id, code: r.code, line: lastLine(r.stderr || r.stdout) };
 }
 
