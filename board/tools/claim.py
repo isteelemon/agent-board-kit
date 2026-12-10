@@ -7,7 +7,8 @@
     python -I <board_dir>/tools/claim.py --peek              show what would be claimed, change nothing
 
 The agent name defaults to the herdr terminal id ($HC_TERMINAL_ID, e.g. t10) and is stored as the assignee @t10.
-Next task: sent-back tasks (label rework) first, then highest priority, then board order (ordinal), then lowest id
+Next task: first by theme (<board_dir>/themes.json, rule in the taskboard's themes.js and its twin here; a card
+without a theme comes first), inside a theme sent-back tasks (label rework) first, then highest priority, then board order (ordinal), then lowest id
 (sub-task ids by their numeric parts: TASK-13 < TASK-13.1 < TASK-13.2 < TASK-14).
 Only tasks whose dependencies are done (isReady) and that nobody holds count. Story cards (label jira) are never
 handed out, not even from the ready column; a story's own status does not block its sub-tasks. A lock file around
@@ -35,6 +36,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -213,12 +215,71 @@ def released_by(t: dict, agent: str) -> bool:
 
 def ready_tasks() -> list[dict]:
     tasks = json.loads(backlog("task", "list", "-s", READY, "--json")).get("tasks", [])
+    themes = load_themes(BOARD)
+    groups = story_groups({t["id"]: t for t in json.loads(backlog("task", "list", "--json")).get("tasks", [])}) if themes else set()
     free = [t for t in tasks if not t.get("archived") and t.get("isReady", True) and not t.get("assignees")
             and not is_story(t)]  # the parent's status is not looked at: a Waiting story never blocks a sub-task
-    return sorted(free, key=lambda t: ("rework" not in (t.get("labels") or []),  # sent back from review: first
+    return sorted(free, key=lambda t: (theme_rank(theme_of(t, themes, groups), themes),  # theme order, Unsorted first
+                                       "rework" not in (t.get("labels") or []),  # sent back from review: first
                                        PRIORITY.get((t.get("priority") or "").lower(), 3),
                                        t.get("ordinal") if t.get("ordinal") is not None else 1e12,
                                        task_number(t)))
+
+
+# --- story rule (Python twin of stories.js, same as vault_sync.py story_groups; needed for the theme rule)
+STORY_KEY_AT_START = re.compile(r"^\s*([A-Z][A-Z0-9_]*-\d+)\b", re.ASCII)
+
+
+def story_groups(tasks: dict[str, dict]) -> set[str]:
+    """Ids of the cards that belong to a story (sub-task of a story card, or its key in the title)."""
+    stories = {tid for tid, t in tasks.items() if is_story(t)}
+    owner: set[str] = set()
+    for tid in stories:
+        m = STORY_KEY_AT_START.match(tasks[tid].get("title") or "")
+        if m:
+            owner.add(m.group(1))
+    pattern = (re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(owner, key=len, reverse=True)) + r")\b",
+                          re.ASCII) if owner else None)
+    return {tid for tid, t in tasks.items() if tid not in stories
+            and (t.get("parentTaskId") in stories or (pattern and pattern.search(t.get("title") or "")))}
+
+# --- themes (TASK-80)
+# Python twin of herdr/mods/taskboard/themes.js (TASK-80); both pass tests/theme-cases.json. Keep them in step.
+THEME_PREFIX = "theme-"
+
+
+def load_themes(board: Path) -> list[dict]:
+    """<board_dir>/themes.json -> [{key, title, stories}] top to bottom; missing or broken file = no themes."""
+    try:
+        data = json.loads((board / "themes.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    themes, seen = [], set()
+    for t in data.get("themes") or [] if isinstance(data, dict) else []:
+        key = t.get("key").strip().lower() if isinstance(t, dict) and isinstance(t.get("key"), str) else ""
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        title = t.get("title")
+        themes.append({"key": key, "title": title.strip() if isinstance(title, str) and title.strip() else key,
+                       "stories": t.get("stories") is True})
+    return themes
+
+
+def theme_of(t: dict, themes: list[dict], groups: dict) -> str | None:
+    """The theme key of a card, or None (Unsorted). groups: story_groups(...) ids."""
+    labels = {str(label).lower() for label in t.get("labels") or []}
+    for th in themes:
+        if THEME_PREFIX + th["key"] in labels:
+            return th["key"]
+    if is_story(t) or t.get("id") in groups:
+        return next((th["key"] for th in themes if th["stories"]), None)
+    return None
+
+
+def theme_rank(key: str | None, themes: list[dict]) -> int:
+    """Unsorted -1, then the theme's position."""
+    return -1 if key is None else next(i for i, th in enumerate(themes) if th["key"] == key)
 
 
 class Lock:

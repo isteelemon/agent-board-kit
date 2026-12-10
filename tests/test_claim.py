@@ -125,6 +125,28 @@ class ClaimModelTests(unittest.TestCase):
         t = self.get(tid)
         self.assertEqual((t["status"], t.get("assignees") or []), (READY, []))
 
+    # ---- theme order (TASK-80) -----------------------------------------------------------------------------
+
+    def test_theme_order_then_priority(self):
+        (self.board / "themes.json").write_text(json.dumps({"themes": [
+            {"key": "acme-jira", "title": "ACME", "stories": True}, {"key": "board", "title": "Board"}]}), encoding="utf-8")
+        self.terminals({"w1": {"pickup": "yes"}})
+        board_high = self.task("board work", labels=("theme-board",), priority="high")
+        acme_low = self.task("ACME work XYZ-1", labels=("theme-acme-jira",), priority="low")
+        unsorted_low = self.task("no theme", priority="low")
+        self.assert_claimed(self.claim("--agent", "w1"), unsorted_low, "sonnet", "default")  # Unsorted first
+        self.assert_claimed(self.claim("--agent", "w1"), acme_low, "sonnet", "default")  # low ACME beats high board
+        self.assert_claimed(self.claim("--agent", "w1"), board_high, "sonnet", "default")
+
+    def test_story_member_counts_as_stories_theme(self):
+        (self.board / "themes.json").write_text(json.dumps({"themes": [
+            {"key": "acme-jira", "title": "ACME", "stories": True}, {"key": "board", "title": "Board"}]}), encoding="utf-8")
+        self.terminals({"w1": {"pickup": "yes"}})
+        self.task("ABC-1: a story", status="To Do", labels=("jira",))
+        board_high = self.task("board work", labels=("theme-board",), priority="high")
+        member = self.task("work on ABC-1", priority="low")  # no label: story title key -> acme-jira, above board
+        self.assert_claimed(self.claim("--agent", "w1"), member, "sonnet", "default")
+
     # ---- resolution ----------------------------------------------------------------------------------------
 
     def test_default_sonnet(self):

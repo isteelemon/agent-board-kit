@@ -19,6 +19,10 @@ if its title contains a story card's key on word boundaries (first match in the 
 story card belongs to no story. Story notes list their tasks with status; member notes link
 their story (frontmatter `story:` and the meta line). Same rule as the taskboard's Stories view.
 
+Themes (<board_dir>/themes.json, rule in themes.js and its twin here): every task note gets `theme:` in the
+frontmatter and a **Theme** entry in the meta line ("no Jira" marks stories-theme cards without story or Jira key);
+Stories.md lists its "No story" cards in theme order.
+
 Status history lives in <board_dir>/.vault-sync/state.json, so the vault notes can
 be regenerated from scratch at any time.
 
@@ -256,6 +260,55 @@ def story_groups(tasks: dict[str, dict]) -> dict[str, tuple[str, str]]:
     return groups
 
 
+# --------------------------------------------------------------------------- themes
+# Python twin of herdr/mods/taskboard/themes.js (TASK-80); both pass tests/theme-cases.json. Keep them in step.
+THEME_PREFIX = "theme-"
+JIRA_KEY = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]+\b", re.ASCII)
+
+
+def load_themes(board: Path) -> list[dict]:
+    """<board_dir>/themes.json -> [{key, title, stories}] top to bottom; missing or broken file = no themes."""
+    try:
+        data = json.loads((board / "themes.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    themes, seen = [], set()
+    for t in data.get("themes") or [] if isinstance(data, dict) else []:
+        key = t.get("key").strip().lower() if isinstance(t, dict) and isinstance(t.get("key"), str) else ""
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        title = t.get("title")
+        themes.append({"key": key, "title": title.strip() if isinstance(title, str) and title.strip() else key,
+                       "stories": t.get("stories") is True})
+    return themes
+
+
+def theme_of(t: dict, themes: list[dict], groups: dict) -> str | None:
+    """The theme key of a card, or None (Unsorted). groups: story_groups(...)."""
+    labels = {str(label).lower() for label in t.get("labels") or []}
+    for th in themes:
+        if THEME_PREFIX + th["key"] in labels:
+            return th["key"]
+    if is_story(t) or t.get("id") in groups:
+        return next((th["key"] for th in themes if th["stories"]), None)
+    return None
+
+
+def no_jira(t: dict, themes: list[dict], groups: dict) -> bool:
+    """A card in a stories theme that is no story card, in no story and has no Jira key in its title."""
+    key = theme_of(t, themes, groups)
+    th = next((x for x in themes if x["key"] == key), None)
+    if not th or not th["stories"] or is_story(t) or t.get("id") in groups:
+        return False
+    return not JIRA_KEY.search(t.get("title") or "")
+
+
+def theme_rank(key: str | None, themes: list[dict]) -> int:
+    """Unsorted -1, then the theme's position."""
+    return -1 if key is None else next(i for i, th in enumerate(themes) if th["key"] == key)
+
+
 # --------------------------------------------------------------------------- rendering
 
 def existing_vault_notes(path: Path) -> str:
@@ -281,6 +334,24 @@ def story_progress(members: list[dict]) -> str:
     return f"{sum(m['board_status'] == DONE for m in live)} of {len(live)} done"
 
 
+def card_theme(t: dict, themes: list[dict], groups: dict) -> tuple[str, bool, int] | None:
+    if not themes or t.get("board_status") == "Deleted":
+        return None
+    key = theme_of(t, themes, groups)
+    return theme_title(key, themes), no_jira(t, themes, groups), theme_rank(key, themes)
+
+
+def theme_suffix(t: dict, themes: list[dict], groups: dict) -> str:
+    if not themes:
+        return ""
+    title = theme_title(theme_of(t, themes, groups), themes)
+    return f" · {title}" + (" · no Jira" if no_jira(t, themes, groups) else "")
+
+
+def theme_title(key: str | None, themes: list[dict]) -> str:
+    return "Unsorted" if key is None else next(th["title"] for th in themes if th["key"] == key)
+
+
 def story_task_lines(members: list[tuple[str, str]], tasks: dict[str, dict], names: dict[str, str]) -> list[str]:
     """members: (card id, how) sorted by ID; one list line per card, no checkboxes."""
     return [f"- [[{names[mid]}]] · {member_status(tasks[mid])} · {how}" for mid, how in members]
@@ -288,8 +359,10 @@ def story_task_lines(members: list[tuple[str, str]], tasks: dict[str, dict], nam
 
 def render_task(t: dict, names: dict[str, str], blocks: list[str], history: list[dict],
                 body: str, keep: str, story: tuple[str, str] | None = None,
-                members: list[tuple[str, str]] | None = None, tasks: dict[str, dict] | None = None) -> str:
-    """story: (story card id, how) if this card belongs to one; members: this story card's tasks."""
+                members: list[tuple[str, str]] | None = None, tasks: dict[str, dict] | None = None,
+                theme: tuple[str, bool, int] | None = None) -> str:
+    """story: (story card id, how) if this card belongs to one; members: this story card's tasks;
+    theme: (theme title, no Jira marker, theme rank) when the board has themes."""
     wikilinks = sorted(set(re.findall(r"\[\[([^\]|#]+)", body)))
     refs = t.get("references") or []
     docs = t.get("documentation") or []
@@ -311,6 +384,11 @@ def render_task(t: dict, names: dict[str, str], blocks: list[str], history: list
     if t.get("priority"):
         fm.append(f"priority: {t['priority']}")
     fm.append("labels: [" + ", ".join(t.get("labels") or []) + "]")
+    if theme:
+        fm.append(f"theme: {yaml_str(theme[0])}")
+        fm.append(f"theme_order: {theme[2]}")
+        if theme[1]:
+            fm.append("no_jira: true")
     created = iso_to_local(t.get("createdAt"))
     if created:
         fm.append(f"created: {created:%Y-%m-%d}")
@@ -341,6 +419,8 @@ def render_task(t: dict, names: dict[str, str], blocks: list[str], history: list
     meta = [f"**Status:** {t['board_status']}" + (" (archived)" if t.get("archived") else "")]
     if t.get("priority"):
         meta.append(f"**Priority:** {t['priority']}")
+    if theme:
+        meta.append(f"**Theme:** {theme[0]}" + (" · no Jira" if theme[1] else ""))
     if t.get("labels"):
         meta.append("**Labels:** " + ", ".join(t["labels"]))
     if story:
@@ -384,7 +464,8 @@ def render_log(events: list[dict], names: dict[str, str]) -> str:
     return "\n".join(out) + "\n"
 
 
-def render_stories(tasks: dict[str, dict], groups: dict[str, tuple[str, str]], names: dict[str, str]) -> str:
+def render_stories(tasks: dict[str, dict], groups: dict[str, tuple[str, str]], names: dict[str, str],
+                   themes: list[dict] | None = None) -> str:
     out = ["---", "type: index", "tags: [backlog]", "---", "# Stories", "",
            "The task board grouped by Jira story: story cards (label `jira`), their sub-tasks and the cards "
            "that name the story's key in their title. Generated by "
@@ -400,10 +481,13 @@ def render_stories(tasks: dict[str, dict], groups: dict[str, tuple[str, str]], n
                 + story_progress([tasks[mid] for mid, _ in members]), ""]
         out += story_task_lines(members, tasks, names) if members else ["No tasks for this story yet."]
         out.append("")
+    themes = themes or []
     loose = sorted((tid for tid, t in tasks.items()
-                    if not is_story(t) and tid not in groups and not t.get("archived")), key=id_sort_key)
+                    if not is_story(t) and tid not in groups and not t.get("archived")),
+                   key=lambda tid: (theme_rank(theme_of(tasks[tid], themes, groups), themes), id_sort_key(tid)))
     out += ["## No story", "", "Cards on the board that belong to no story (archived ones left out).", ""]
-    out += [f"- [[{names[tid]}]] · {tasks[tid]['board_status']}" for tid in loose] or ["None."]
+    out += [f"- [[{names[tid]}]] · {tasks[tid]['board_status']}" + theme_suffix(tasks[tid], themes, groups)
+            for tid in loose] or ["None."]
     out += ["", "## References", "", "- [[Backlog]]"]
     return "\n".join(out) + "\n"
 
@@ -418,31 +502,31 @@ Mirror of the personal task board ([Backlog.md](https://github.com/MrLesk/Backlo
 
 Board tasks link their topic notes through `related:`, so they show up as backlinks there. Acceptance criteria are rendered as ☐/☑ glyphs, not checkboxes, so task plugins don't pick them up.
 
-Change history: [[Backlog Log]]. Grouped by Jira story: [[Stories]].
+Change history: [[Backlog Log]]. Grouped by Jira story: [[Stories]]. Tables are sorted by theme (`themes.json`), then as before.
 
 ## Open decisions
 ```dataview
-TABLE board_status AS "Status", priority AS "Priority", created AS "Created"
+TABLE theme AS "Theme", board_status AS "Status", priority AS "Priority", created AS "Created"
 FROM "{tasks}"
 WHERE contains(labels, "decision") AND board_status != "{done}" AND !archived
-SORT created ASC
+SORT theme_order ASC, created ASC
 ```
 
 ## Ready to start
 Open, and every dependency done.
 ```dataview
-TABLE board_status AS "Status", priority AS "Priority", labels AS "Labels"
+TABLE theme AS "Theme", board_status AS "Status", priority AS "Priority", labels AS "Labels"
 FROM "{tasks}"
 WHERE ready AND board_status != "{done}" AND !archived
-SORT priority ASC, created ASC
+SORT theme_order ASC, priority ASC, created ASC
 ```
 
 ## Blocked or waiting
 ```dataview
-TABLE board_status AS "Status", depends_on AS "Depends on"
+TABLE theme AS "Theme", board_status AS "Status", depends_on AS "Depends on"
 FROM "{tasks}"
 WHERE board_status != "{done}" AND !archived AND (!ready OR board_status = "{waiting}")
-SORT created ASC
+SORT theme_order ASC, created ASC
 ```
 
 ## Done in the last 14 days
@@ -512,6 +596,7 @@ def sync() -> None:
     # stories: grouped over every mirrored card (live and archived); deleted cards take no part
     cards = {tid: v["task"] for tid, v in known.items() if v["task"].get("board_status") != "Deleted"}
     groups = story_groups(cards)
+    themes = load_themes(ROOT)
     members_of: dict[str, list[tuple[str, str]]] = {tid: [] for tid, t in cards.items() if is_story(t)}
     for mid, (sid, how) in groups.items():
         members_of[sid].append((mid, how))
@@ -530,14 +615,15 @@ def sync() -> None:
         history = [e for e in events if e["id"] == tid]
         content = render_task(v["task"], names, sorted(blocks.get(tid, [])), history,
                               v.get("body", ""), existing_vault_notes(target),
-                              story=groups.get(tid), members=members_of.get(tid), tasks=cards)
+                              story=groups.get(tid), members=members_of.get(tid), tasks=cards,
+                              theme=card_theme(v['task'], themes, groups))
         if write_if_changed(target, content):
             written += 1
         v["file"] = target.name
 
     if write_if_changed(OUT / "Backlog Log.md", render_log(events, names)):
         written += 1
-    if write_if_changed(OUT / "Stories.md", render_stories(cards, groups, names)):
+    if write_if_changed(OUT / "Stories.md", render_stories(cards, groups, names, themes)):
         written += 1
     index = OUT / "Backlog.md"
     if not index.exists():
