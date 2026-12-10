@@ -88,7 +88,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `agent_comms_dir` | path or null | shared Agent_Comms folder; null = off | `null` |
 | `agent_comms_project_dirs` | list of paths or null | the Agent_Comms hook runs only in sessions started in (or below) these folders; null = every session | default `null` |
 | `obsidian_exe` | path or null | Obsidian program the taskboard's "Open review" starts on Windows; null = the standard per-user install (`~/AppData/Local/Programs/Obsidian/Obsidian.exe`). macOS/Linux use `open`/`xdg-open` | default `null` |
-| `browser_port` | integer | port of the Backlog.md web view (`backlog browser`) that the taskboard's Details button opens (`http://127.0.0.1:<port>/board/<TASK-n>`) and starts when the port doesn't answer | default `6420` |
+| `browser_port` | integer | port of the Backlog.md web view (`backlog browser`) that the taskboard's Details button opens (`http://127.0.0.1:<port>/board/<TASK-n>`) and starts when the port doesn't answer; a value that is not a port number (1-65535) makes Details report it and start nothing | default `6420` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 

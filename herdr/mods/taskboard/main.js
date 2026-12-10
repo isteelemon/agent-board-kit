@@ -57,6 +57,7 @@ const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the 
 const VIEW = "taskboard.view"; // shared: "stories" while the board part shows the Stories view, else the columns
 const SAFETY_MS = 15000;
 const AUTO_MS = 5000;
+const NOTE_MAX = 90; // characters of a note the strip shows
 const COOL_MS = 90000; // a worker just sent a task is left alone this long, while its status catches up
 const GRACE_MS = 120000; // a reviewer or manager that never showed "working" counts as finished after this
 const COMMS_MS = 60000; // Agent_Comms is peeked this often (and when the folder changes)
@@ -442,8 +443,9 @@ export default class Taskboard extends View {
       .child(label);
   }
 
-  noteLine(el) {
-    return el.when(!!this.note && Date.now() - this.note.at < 20000, (e) => e.child(mono(11, this.note.bad ? C.red : C.working, this.note.text.slice(0, 90))));
+  noteLine(el) { // one line in the strip: longer notes are cut with "…", so put hints before variable text
+    const t = this.note?.text ?? "";
+    return el.when(!!this.note && Date.now() - this.note.at < 20000, (e) => e.child(mono(11, this.note.bad ? C.red : C.working, t.length > NOTE_MAX ? `${t.slice(0, NOTE_MAX - 1)}…` : t)));
   }
 
   strip() {

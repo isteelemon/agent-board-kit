@@ -60,6 +60,8 @@ export function configFrom(cfg, path = "local.json") {
     comms: dir(cfg.agent_comms_dir), // null: Agent_Comms off (no peek, no messages round, no count)
     obsidian: str(cfg.obsidian_exe), // null: Windows uses the standard per-user install path (openInObsidian)
     browserPort: port(cfg.browser_port) ?? BROWSER_PORT, // the Backlog.md web view (Details)
+    // set but not a port number: Details says so and starts nothing (unset or null = the default)
+    browserPortBad: cfg.browser_port != null && port(cfg.browser_port) === null ? String(cfg.browser_port) : null,
     statuses,
   };
 }
@@ -164,11 +166,17 @@ const BROWSER_STEP_MS = 500;
 const browserBase = (cfg) => `http://127.0.0.1:${cfg.browserPort}`;
 export const browserUrl = (cfg, id) => `${browserBase(cfg)}/board/${encodeURIComponent(id)}`;
 
-// "up": the web view answers; "other": something else answers on the port; "down": nothing answers
-export async function browserState(cfg) {
-  let r;
-  try { r = await fetch(`${browserBase(cfg)}/`); } catch { return "down"; }
-  try { return r.ok && (await r.text()).includes("Backlog.md") ? "up" : "other"; } catch { return "other"; }
+// "up": the web view answers; "other": something else answers on the port; "down": nothing answers;
+// "silent": the port takes the connection but no answer comes within PROBE_MS. sleep(ms): a cx.timer wait.
+// PROBE_MS stays well above 2 s: on Windows a refused connection to a closed local port takes about 2 s.
+const PROBE_MS = 5000;
+export async function browserState(cfg, sleep) {
+  const probe = async () => {
+    let r;
+    try { r = await fetch(`${browserBase(cfg)}/`); } catch { return "down"; }
+    try { return r.ok && (await r.text()).includes("Backlog.md") ? "up" : "other"; } catch { return "other"; }
+  };
+  return Promise.race([probe(), sleep(PROBE_MS).then(() => "silent")]);
 }
 
 const hcJson = async (args) => {
@@ -181,10 +189,12 @@ const hcJson = async (args) => {
 
 // -> { ok: true, started } once the web view answers, or { ok: false, why }. sleep(ms): a cx.timer wait.
 export async function ensureBrowser(cfg, sleep) {
+  if (cfg.browserPortBad !== null) return { ok: false, why: `browser_port "${cfg.browserPortBad}" is not a port number; fix it in the config` };
   const port = cfg.browserPort;
-  const now = await browserState(cfg);
+  const now = await browserState(cfg, sleep);
   if (now === "up") return { ok: true, started: false };
-  if (now === "other") return { ok: false, why: `port ${port} answers, but not as the Backlog.md web view (browser_port in the config)` };
+  if (now === "other") return { ok: false, why: `port ${port} is another program, not the web view; set browser_port` };
+  if (now === "silent") return { ok: false, why: `port ${port} takes connections but doesn't answer; set browser_port` };
   const old = await hcJson(["get", BROWSER_TERMINAL]);
   const live = old.code === 0 && old.j?.state === "live"; // live: still starting, or asking about a taken port
   if (!live) {
@@ -195,16 +205,16 @@ export async function ensureBrowser(cfg, sleep) {
   }
   for (let i = 1; i * BROWSER_STEP_MS <= BROWSER_WAIT_MS; i++) {
     await sleep(BROWSER_STEP_MS);
-    if (await browserState(cfg) === "up") return { ok: true, started: true };
+    if (await browserState(cfg, sleep) === "up") return { ok: true, started: true };
     if (i % 2) continue; // the terminal is checked every second
     const screen = (await hc(["read", BROWSER_TERMINAL])).stdout ?? "";
     if (/already in use/i.test(screen)) {
       await hc(["kill", BROWSER_TERMINAL]);
-      return { ok: false, why: `port ${port} is taken by another program; set browser_port in the config` };
+      return { ok: false, why: `port ${port} is taken by another program; set browser_port` };
     }
     const g = await hcJson(["get", BROWSER_TERMINAL]);
     if (g.code !== 0 || g.j?.state !== "live") {
-      return { ok: false, why: `the web view stopped: ${lastLine(screen) || g.line || `exit ${g.j?.exit_code}`} (hc read ${BROWSER_TERMINAL})` };
+      return { ok: false, why: `web view stopped, see hc read ${BROWSER_TERMINAL}: ${lastLine(screen) || g.line || `exit ${g.j?.exit_code}`}` };
     }
   }
   await hc(["kill", BROWSER_TERMINAL]);
