@@ -334,6 +334,11 @@ const EXIT_WAIT_MS = 15000;
 const START_WAIT_MS = 60000;
 const STEP_MS = 500;
 const isClaude = (j) => /^claude(\.exe)?$/i.test(j?.foreground?.name ?? "");
+// an agent app other than Claude Code (hc get status.app, e.g. opencode; TASK-91): it runs its own model, so the board
+// doesn't restart it, only starts a new session where it knows how and sends the prompt
+const CLAUDE_APP = "claude-code";
+const otherApp = (j) => (!isClaude(j) && j?.status?.app && j.status.app !== CLAUDE_APP ? String(j.status.app) : null);
+const NEW_SESSION = { opencode: ["/", "n", "e", "w", "enter"] }; // hc keys per app; none known: the prompt only
 const ready = (j) => isClaude(j) && j?.status?.app === "claude-code" && (j.status.state === "idle" || j.status.state === "done");
 
 async function terminal(address) {
@@ -375,8 +380,17 @@ export async function restartClaude(address, run, sleep, settings = null) {
 }
 
 // a hand-out or reviewer round: a new Claude with the run's model and effort, then the prompt; -> restartClaude's
-// { usageOff }
+// { usageOff }. An agent on another app (otherApp) keeps running: a new session, then the prompt; -> { app }.
 export async function sendRun(address, run, text, sleep, settings = null) {
+  const app = otherApp(await terminal(address));
+  if (app) {
+    if (NEW_SESSION[app]) {
+      await keys(address, NEW_SESSION[app]);
+      await sleep(1000);
+    }
+    await send(address, text);
+    return { usageOff: null, app };
+  }
   const started = await restartClaude(address, run, sleep, settings);
   await send(address, text);
   return started;

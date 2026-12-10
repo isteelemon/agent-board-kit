@@ -30,7 +30,9 @@ terms = json.loads(open(os.environ["FAKE_HC_TERMINALS"], encoding="utf-8").read(
 if args[2] not in terms:
     print(json.dumps({"error": {"kind": "not_found", "message": "no terminal"}}), file=sys.stderr)
     sys.exit(3)
-print(json.dumps({"address": args[2], "labels": terms[args[2]]}))
+labels = dict(terms[args[2]])
+app = labels.pop("_app", None)  # the terminal's app (hc get status.app); not a label
+print(json.dumps({"address": args[2], "labels": labels, **({"status": {"app": app}} if app else {})}))
 '''
 
 
@@ -179,6 +181,29 @@ class ClaimModelTests(unittest.TestCase):
         r = self.claim("--agent", "ghost")
         self.assert_claimed(r, tid, "sonnet", "low")
         self.assertIn("not readable", r.stderr)
+
+    # ---- an agent on another app than Claude Code (TASK-91) -----------------------------------------------
+
+    def test_other_app_own_model(self):
+        self.task("holds the slot", status=WORKING, labels=("run-opus",), assignee="w9")
+        tid = self.task("needs opus", labels=("model-opus", "effort-high"))
+        self.terminals({"oc": {"pickup": "yes", "model": "haiku", "_app": "opencode"}, "w9": {"pickup": "yes"}})
+        r = self.claim("--agent", "oc", "--task", tid)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[1], "app=opencode (own model)")
+        t = self.get(tid)
+        self.assertEqual(t["status"], WORKING)
+        self.assertEqual([lab for lab in t["labels"] if lab.startswith("run-")], [])
+
+    def test_other_app_self_claim_and_claude_app(self):
+        a = self.task("needs opus", labels=("model-opus",), priority="high")
+        b = self.task("plain", priority="low")
+        self.terminals({"oc": {"pickup": "yes", "model_now": "sonnet", "_app": "opencode"},
+                        "cc": {"pickup": "yes", "_app": "claude-code"}})
+        r = self.claim(me="oc")  # self-claim: no model check for its own app
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(r.stdout.startswith(f"CLAIMED {a} "), r.stdout)
+        self.assert_claimed(self.claim("--agent", "cc"), b, "sonnet", "default")  # Claude Code: rules as before
 
     # ---- the Opus cap --------------------------------------------------------------------------------------
 

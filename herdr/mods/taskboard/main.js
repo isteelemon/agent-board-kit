@@ -102,6 +102,7 @@ const SAMPLE_TASKS = [
 // a cx.timer wait, for the steps of an agent's restart (data.js restartClaude)
 const sleeper = (cx) => (ms) => new Promise((done) => cx.timer.after(ms, () => done()));
 // after a restart (data.js restartClaude): a note when it ran without the usage clock's --settings
+const startTag = (run, started) => (started?.app ? `${started.app}, own model` : runTag(run)); // TASK-91
 const usageNote = (started) => (started?.usageOff ? ` · usage clock off for this start: ${started.usageOff}` : "");
 const oldest = (list) => list.slice().sort((a, b) => String(a.updatedAt ?? a.createdAt).localeCompare(String(b.updatedAt ?? b.createdAt)))[0];
 
@@ -295,7 +296,7 @@ export default class Taskboard extends View {
         try {
           const started = await sendRun(agent, run, workerPrompt(got.id, agent, this.cfg), sleeper(cx), this.cfg.usageSettings);
           this.cooling[agent] = Date.now() + COOL_MS;
-          this.say(`${got.id} → @${agent} (${runTag(run)})${usageNote(started)}`);
+          this.say(`${got.id} → @${agent} (${startTag(run, started)})${usageNote(started)}`);
           ok = true;
         } catch (e) {
           this.cooling[agent] = Date.now() + COOL_MS;
@@ -381,7 +382,7 @@ export default class Taskboard extends View {
     }
     this.review = { id: t.id, at: Date.now(), agent: rv.address, seenWorking: false };
     setShared(REVIEWING, { id: t.id, at: Date.now() });
-    this.say(`${t.id} → reviewer @${rv.address} (${runTag(run)})${usageNote(started)}`);
+    this.say(`${t.id} → reviewer @${rv.address} (${startTag(run, started)})${usageNote(started)}`);
     cx.notify();
   }
 

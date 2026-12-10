@@ -21,6 +21,9 @@ that slot is taken a model-opus task waits and an agent whose own label says opu
 agent is this terminal, $HC_TERMINAL_ID) can't change its own model, so it skips tasks whose model differs from the
 terminal label model_now (missing: the agent's model= label, else sonnet). After a claim the second line reads
 "model=<m> effort=<e>" and the task gets the label run-<m>; --release takes it off again.
+An agent whose terminal runs another app than Claude Code (hc get status.app, e.g. opencode; TASK-91) runs its own
+model: none of the model rules apply to it (no cap, no self-claim check, no run-* label), the second line reads
+"app=<app> (own model)" and the board only sends it the prompt.
 
 Release (TASK-83): --release also adds the label released-<agent>. The next-task pick never gives a task back to an
 agent that released it (otherwise the board's auto hand-out hands it straight back and the agent releases it again,
@@ -56,6 +59,7 @@ DEFAULT_MODEL = "sonnet"
 DEFAULT_EFFORT = "default"  # no --effort flag: Claude's own default
 CAPPED_MODEL = "opus"  # at most OPUS_SLOTS pool workers run on it
 OPUS_SLOTS = 1
+CLAUDE_APP = "claude-code"  # hc get status.app of a Claude Code terminal; any other app runs its own model (TASK-91)
 RUN_LABEL = "run-"  # run-<model>: the model claim.py handed the task out with (read by the cap count)
 RELEASED_LABEL = "released-"  # released-<agent>: that agent gave the task back; the next-task pick skips it for them
 NOT_POOL = ("reviewer", "manager")  # herdr label pickup=<role>; these agents don't take an Opus slot
@@ -125,20 +129,33 @@ def hc_exe() -> str | None:
 _TERMINALS: dict[str, dict | None] = {}
 
 
-def terminal_labels(agent: str) -> dict | None:
-    """The herdr labels of terminal <agent> (`hc get`), or None when they can't be read (no hc, no such terminal)."""
+def terminal(agent: str) -> dict | None:
+    """Terminal <agent> as `hc get --json` reports it, or None when it can't be read (no hc, no such terminal)."""
     if agent not in _TERMINALS:
-        exe, labels = hc_exe(), None
+        exe, info = hc_exe(), None
         if exe:
             try:
                 r = subprocess.run([exe, "get", "--json", agent], capture_output=True, text=True,
                                    encoding="utf-8", errors="replace", timeout=15)
                 if r.returncode == 0:
-                    labels = json.loads(r.stdout).get("labels") or {}
+                    info = json.loads(r.stdout)
             except (OSError, ValueError, subprocess.TimeoutExpired):
-                labels = None
-        _TERMINALS[agent] = labels
+                info = None
+        _TERMINALS[agent] = info if isinstance(info, dict) else None
     return _TERMINALS[agent]
+
+
+def terminal_labels(agent: str) -> dict | None:
+    """The herdr labels of terminal <agent>, or None when they can't be read."""
+    info = terminal(agent)
+    return None if info is None else (info.get("labels") or {})
+
+
+def other_app(agent: str) -> str | None:
+    """The agent app its terminal runs when that is not Claude Code (e.g. opencode), else None (Claude, a shell,
+    unknown)."""
+    app = str(((terminal(agent) or {}).get("status") or {}).get("app") or "").strip().lower()
+    return app if app and app != CLAUDE_APP else None
 
 
 def label_choice(labels: dict, key: str, allowed: tuple) -> str | None:
@@ -182,10 +199,14 @@ class Agent:
         self.effort = label_choice(labels, "effort", EFFORTS)
         self.model_now = label_choice(labels, "model_now", MODELS) or self.model or DEFAULT_MODEL
         self.pool = label_choice(labels, "pickup", NOT_POOL) is None
+        self.app = other_app(name) if name else None  # not Claude Code: own model, no model rules (TASK-91)
 
 
 def resolve(t: dict, agent: Agent, slot_taken: bool) -> tuple[str | None, str, str]:
-    """-> (model, effort, reason). model None: the task can't go to this agent now (reason says why)."""
+    """-> (model, effort, reason). model None: the task can't go to this agent now (reason says why). An agent on
+    another app gets (OWN_MODEL, "", ""): any task, its app picks the model."""
+    if agent.app:
+        return OWN_MODEL, "", ""
     override = task_choice(t, "model-", MODELS)
     model = override or agent.model or DEFAULT_MODEL
     effort = task_choice(t, "effort-", EFFORTS) or agent.effort or DEFAULT_EFFORT
@@ -306,6 +327,13 @@ class Lock:
         LOCK.unlink(missing_ok=True)
 
 
+OWN_MODEL = "own"  # resolve() for an agent on another app than Claude Code
+
+
+def run_line(agent: Agent, model: str, effort: str) -> str:
+    return f"app={agent.app} (own model)" if agent.app else f"model={model} effort={effort}"
+
+
 def run_labels_except(model: str | None) -> str:
     return ",".join(f"{RUN_LABEL}{m}" for m in MODELS if m != model)
 
@@ -372,15 +400,17 @@ def main() -> int:
                 print(f"nothing in {READY} for @{name or '?'}: " + "; ".join(skipped))
                 return 3
         if a.peek:
-            print(f"{pick['id']} {pick['title']}\nmodel={model} effort={effort}")
+            print(f"{pick['id']} {pick['title']}\n{run_line(agent, model, effort)}")
             return 0
+        run = [] if agent.app else ["--add-label", f"{RUN_LABEL}{model}"]
+        how = f"App: {agent.app}, own model." if agent.app else f"Model: {model}, effort: {effort}."
         backlog("task", "edit", pick["id"], "-s", WORKING, "-a", f"@{name}",
-                "--remove-label", run_labels_except(model), "--add-label", f"{RUN_LABEL}{model}",
+                "--remove-label", run_labels_except(None if agent.app else model), *run,
                 "--append-notes", f"Picked up by @{name} (herdr terminal {name}) on {datetime.now():%Y-%m-%d %H:%M}. "
-                                  f"Model: {model}, effort: {effort}.")
+                                  + how)
 
     print(f"CLAIMED {pick['id']} for @{name}")
-    print(f"model={model} effort={effort}\n")
+    print(f"{run_line(agent, model, effort)}\n")
     print(backlog("task", "view", pick["id"].lower(), "--plain"))
     return 0
 

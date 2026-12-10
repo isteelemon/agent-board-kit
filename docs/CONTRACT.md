@@ -233,6 +233,10 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   starts them as `powershell -NoExit -Command claude`); a terminal whose program is Claude itself ends with it,
   and the board reports that and gives the task back. The new session gets only `--model` and `--effort`: other
   flags the agent was first started with are not carried over.
+  - **Other agent apps (TASK-91):** a terminal whose `hc get` `status.app` is set and is not `claude-code` (e.g.
+    `opencode`) runs its own model. The board doesn't restart it and writes no `model_now`; it types the app's
+    new-session command where it knows one (`opencode`: `/new`), then sends the prompt. The board line shows
+    `(<app>, own model)`.
   - Hand-out: the values come from `claim.py`'s line `model=<sonnet|opus|haiku> effort=<low|medium|high|default>`
     after a claim (`default` = no `--effort` flag). Without that line: the ticket's override, then the agent's
     labels, then Sonnet / default effort.
@@ -353,6 +357,11 @@ at each hand-out and reviewer round; nothing types `/model` or `/effort`, and no
   `released by @<agent>`); another agent takes it, and `--task` claims it for anyone. Without the mark a released
   task went straight back to its releaser in a loop. Marks stay until the owner moves the card to the ready column
   on the board.
+- **Other agent apps (TASK-91, owner, 2026-12-10):** an agent whose terminal runs another app than Claude Code
+  (`hc get` `status.app`, e.g. `opencode`) picks its own model, so none of the rules above apply to it: any task
+  (also `model-opus` while the slot is taken), no self-claim model check, no `run-*` label (it never holds the Opus
+  slot). Line 2 of the output (and of `--peek`) reads `app=<app> (own model)`; the pickup note ends with
+  `App: <app>, own model.`.
 - **herdr:** labels are read with `hc get --json <t>` (config `hc_exe`, else `hc` on PATH). Without `hc`, or for
   an unknown terminal, the agent's labels count as unset (stderr says so).
 
