@@ -2,8 +2,9 @@
 //
 // The rule (spec "Board grouped by Jira stories", point 2; tools/vault_sync.py story_groups() is its Python twin and
 // must give the same answer for the same cards):
-//   - a story card is a card with label `jira`; its own key is the KEY-nnnn at the start of its title
-//     (/^[A-Z][A-Z0-9_]*-\d+\b/); if two story cards carry the same key, the lower ID owns it;
+//   - a story card is a card with label `jira` (compared lowercase); its own key is the KEY-nnnn at the start of
+//     its title (/^\s*[A-Z][A-Z0-9_]*-\d+\b/, ASCII spaces only, as Python's re.ASCII \s; case-sensitive);
+//     if two story cards carry the same key, the lower ID owns it (IDs compared by numeric parts);
 //   - a card belongs to a story if its parentTaskId is a story card (a Backlog.md sub-task: TASK-n.1, ...);
 //   - otherwise, as a fallback, if its title contains the key of a story card on word boundaries (ABC-44 does not
 //     match in ABC-4400); with several keys in the title the first one in the title wins;
@@ -11,10 +12,10 @@
 // Tasks are Backlog.md's `task list --json` objects (id, title, labels, parentTaskId, status).
 
 export const STORY_LABEL = "jira";
-const KEY_AT_START = /^([A-Z][A-Z0-9_]*-\d+)\b/;
+const KEY_AT_START = /^[ \t\n\r\f\v]*([A-Z][A-Z0-9_]*-\d+)\b/;
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const isStory = (t) => (t?.labels ?? []).includes(STORY_LABEL);
+export const isStory = (t) => (t?.labels ?? []).some((l) => String(l).toLowerCase() === STORY_LABEL);
 export const storyKey = (t) => KEY_AT_START.exec(String(t?.title ?? ""))?.[1] ?? null;
 
 // TASK-13 < TASK-13.1 < TASK-13.2 < TASK-14 (numeric parts, not text)
@@ -75,7 +76,7 @@ export function storyFolders(tasks, doneStatus, order = []) {
   const folders = (tasks ?? []).filter(isStory).map((s) => {
     const list = (members.get(s.id) ?? []).sort(byStatus);
     const key = storyKey(s);
-    const title = key ? String(s.title).slice(key.length).replace(/^\s*[:\-–]\s*/, "").trim() : String(s.title ?? "");
+    const title = key ? String(s.title).trim().slice(key.length).replace(/^\s*[:\-–]\s*/, "").trim() : String(s.title ?? "");
     return { id: s.id, key, title, status: s.status, members: list, ...tally(list) };
   }).sort((a, b) => (a.status === doneStatus) - (b.status === doneStatus) || compareIds(a.id, b.id));
   none.sort(byStatus);
