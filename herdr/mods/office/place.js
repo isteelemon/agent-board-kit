@@ -6,6 +6,7 @@
 
 import { errands, ROUND_MS } from "./wander.js";
 import { fnv } from "./text.js";
+import { usageSpot } from "./usage.js";
 
 const GAP = 12;
 // Centre-to-centre distance between people on the couch.
@@ -359,7 +360,8 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
   // The usage clock and its poster hang on the wall between the coffee machine and the shelf (usage.js); no
   // spot when the lounge is too narrow for both.
   const wallL = coffee.x + coffee.w + 8, wallR = shelf.x - 8;
-  const usage = wallR - wallL >= 112 ? { x: Math.round((wallL + wallR) / 2 - 56), y: lounge.y + 34, clock: 52, gap: 6, posterW: 54, h: 60 } : null;
+  // Top at lounge.y + 16 so the 120-high poster ends above the couch (lounge.y + 150).
+  const usage = usageSpot(wallL, wallR, lounge.y + 16);
   const board = { x: w - GAP - 108, y: contentH - frontH + 18, w: 96, h: 86 };
 
   // The couch first, side by side, then the coffee machine, then scattered

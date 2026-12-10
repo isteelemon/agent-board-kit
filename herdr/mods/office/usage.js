@@ -28,6 +28,18 @@ export function parseUsage(text) {
 
 export const levelOf = (pct) => (pct < 50 ? "green" : pct < 80 ? "yellow" : "red");
 
+// The wall spot of the pair (clock dial, then the poster), in unscaled units. Twice the TASK-64 size (clock 52,
+// poster 54x60): Finn found the live pair too small (decision "Office usage clock", section D, TASK-74).
+export const USAGE_SIZE = { clock: 104, gap: 12, posterW: 108, h: 120 };
+export const USAGE_WIDTH = USAGE_SIZE.clock + USAGE_SIZE.gap + USAGE_SIZE.posterW;
+
+// The spot between the left wall edge `wallL` and the right one `wallR` at height `top`, centred; null when the
+// wall is too narrow for the whole pair (the pair is then hidden, never squeezed).
+export function usageSpot(wallL, wallR, top) {
+  if (!(wallR - wallL >= USAGE_WIDTH)) return null;
+  return { x: Math.round((wallL + wallR) / 2 - USAGE_WIDTH / 2), y: top, ...USAGE_SIZE };
+}
+
 export const clockText = (epochS) => {
   const d = new Date(epochS * 1000);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
