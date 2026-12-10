@@ -21,6 +21,8 @@ The board is mirrored to the Obsidian vault (`{{VAULT_DIR}}`) every few minutes 
   the work is verified. If the work waits on {{OWNER_NAME}} or someone else, set `-s Waiting` and say what it waits
   for in the notes.
 - Edit tasks only through the CLI or web board, never the markdown files{{#VAULT}} or the vault mirror notes{{/VAULT}}.
+  The web view (`backlog browser`, the herdr board's Details button) is for description and AC only: status moves
+  and assignees stay with the herdr board and `claim.py`.
 - **Agent pickup:** tasks in the column **Ready for Agent** may be taken by any agent; only {{OWNER_NAME}} (or the
   reviewer, for rework, or the manager, for tickets it wrote from {{OWNER_NAME}}'s own tasks and ideas) moves tasks
   into it. Claim with `{{PYTHON}} -I {{BOARD_DIR}}/tools/claim.py` (next free task) or `... --task TASK-n`: under a

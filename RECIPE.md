@@ -90,6 +90,19 @@ Exit codes: 0 done, 3 done but something needs attention, 1 error, 2 usage or co
 stops it before anything is written; a step that fails during `--apply` (e.g. `backlog init`) stops it there,
 and a re-run after the fix finishes the job.
 
+## Card details in the web view
+
+Every card on the task board has a **Details** button. It opens the card in Backlog.md's own web view
+(`backlog browser`) in your default browser, at `http://127.0.0.1:<browser_port>/board/<TASK-n>` (config key
+`browser_port`, default 6420). If the web view isn't running, the first click starts it in the board folder (a
+herdr-core terminal without a pane, `hc read board-web-view` shows its output) and opens the page once it
+answers; if the port is taken by another program, the board says so: set another `browser_port` and re-run
+`install.py --apply`.
+
+Use the web view for the description and the acceptance criteria only (edit text, tick, add or remove AC).
+Status moves and assignees stay with the task board and `claim.py`, which keep the board's rules (claim lock,
+review rounds, notes).
+
 ## Change a setting
 
 Edit `~/.agent-board/config.json` (for example set `vault_dir` or `agent_comms_dir`, or back to `null`) and

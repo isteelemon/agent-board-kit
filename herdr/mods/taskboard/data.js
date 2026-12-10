@@ -5,6 +5,7 @@
 //   hc label <t> pickup=yes|reviewer|manager   the roles: a pool worker, the reviewer (Agent Review rounds) or
 //                                              the manager (Agent_Comms rounds, otherwise the owner's own partner)
 //   hc keys <t> / c l e a r enter, hc send     a fresh context, then the one-line prompt
+//   hc run --bg ... backlog browser -p <port>  the Backlog.md web view behind Details (started once, kept running)
 //
 // Every user value comes from local.json beside main.js (written by install.py: the whole ~/.agent-board config,
 // see docs/CONTRACT.md). Without it, or without a required key, the board shows "not configured". Status names
@@ -23,6 +24,8 @@ export const localJson = () => `${appHome().replace(/\\/g, "/")}/mods/${MOD}/loc
 
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim().replace(/\\/g, "/") : null);
 const dir = (v) => str(v)?.replace(/\/+$/, "") ?? null;
+const port = (v) => { const n = typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN; return Number.isInteger(n) && n > 0 && n < 65536 ? n : null; };
+export const BROWSER_PORT = 6420; // default of `browser_port`
 
 // -> { ok: true, ...config } or { ok: false, why }. Never falls back to anyone's real paths.
 export async function loadConfig() {
@@ -56,6 +59,7 @@ export function configFrom(cfg, path = "local.json") {
     vaultFolder: str(cfg.vault_backlog_folder)?.replace(/^\/+|\/+$/g, "") ?? "Backlog",
     comms: dir(cfg.agent_comms_dir), // null: Agent_Comms off (no peek, no messages round, no count)
     obsidian: str(cfg.obsidian_exe), // null: Windows uses the standard per-user install path (openInObsidian)
+    browserPort: port(cfg.browser_port) ?? BROWSER_PORT, // the Backlog.md web view (Details)
     statuses,
   };
 }
@@ -141,6 +145,66 @@ export async function openInObsidian(cfg, path) {
     }
   } catch (e) { return { ok: false, why: `${e.message ?? e}` }; }
   return r.code === 0 ? { ok: true } : { ok: false, why: lastLine(r.stderr || r.stdout) || `exit ${r.code}` };
+}
+
+// ---- the Backlog.md web view (Details) -------------------------------------------------------------------------
+// Details opens a card in `backlog browser`, which edits description and AC through Backlog.md's own core and
+// refuses stale saves. The server runs in a herdr-core terminal without a pane (hc run --bg, named
+// BROWSER_TERMINAL, in the board folder), started by the first Details click when the port doesn't answer; it
+// outlives the window, so later clicks find it running. Never with --non-interactive: that silently takes the next
+// free port and the board would open the wrong one. Without it, a taken port makes backlog ask "[Y/n]" on its
+// screen; ensureBrowser reads that, stops it and says so.
+export const BROWSER_TERMINAL = "board-web-view";
+const BROWSER_WAIT_MS = 20000;
+const BROWSER_STEP_MS = 500;
+
+const browserBase = (cfg) => `http://127.0.0.1:${cfg.browserPort}`;
+export const browserUrl = (cfg, id) => `${browserBase(cfg)}/board/${encodeURIComponent(id)}`;
+
+// "up": the web view answers; "other": something else answers on the port; "down": nothing answers
+export async function browserState(cfg) {
+  let r;
+  try { r = await fetch(`${browserBase(cfg)}/`); } catch { return "down"; }
+  try { return r.ok && (await r.text()).includes("Backlog.md") ? "up" : "other"; } catch { return "other"; }
+}
+
+const hcJson = async (args) => {
+  const r = await hc([...args, "--json"]);
+  let j = null; // hc writes its error object ({"error": {...}}) to stderr
+  for (const s of [r.stdout, r.stderr]) { try { j = JSON.parse(s); break; } catch { /* not JSON */ } }
+  return { code: r.code, j, line: j?.error?.message ?? lastLine(r.stderr || r.stdout) };
+};
+
+// -> { ok: true, started } once the web view answers, or { ok: false, why }. sleep(ms): a cx.timer wait.
+export async function ensureBrowser(cfg, sleep) {
+  const port = cfg.browserPort;
+  const now = await browserState(cfg);
+  if (now === "up") return { ok: true, started: false };
+  if (now === "other") return { ok: false, why: `port ${port} answers, but not as the Backlog.md web view (browser_port in the config)` };
+  const old = await hcJson(["get", BROWSER_TERMINAL]);
+  const live = old.code === 0 && old.j?.state === "live"; // live: still starting, or asking about a taken port
+  if (!live) {
+    if (old.code === 0) await hc(["rm", BROWSER_TERMINAL]); // the last run's finished terminal
+    const r = await hcJson(["run", "--bg", "--name", BROWSER_TERMINAL, "--no-parent", "--cwd", cfg.board, "--",
+      cfg.backlog, "browser", "-p", String(port), "--no-open"]);
+    if (r.code !== 0) return { ok: false, why: `couldn't start the web view: ${r.line || `hc exited ${r.code}`}` };
+  }
+  for (let i = 1; i * BROWSER_STEP_MS <= BROWSER_WAIT_MS; i++) {
+    await sleep(BROWSER_STEP_MS);
+    if (await browserState(cfg) === "up") return { ok: true, started: true };
+    if (i % 2) continue; // the terminal is checked every second
+    const screen = (await hc(["read", BROWSER_TERMINAL])).stdout ?? "";
+    if (/already in use/i.test(screen)) {
+      await hc(["kill", BROWSER_TERMINAL]);
+      return { ok: false, why: `port ${port} is taken by another program; set browser_port in the config` };
+    }
+    const g = await hcJson(["get", BROWSER_TERMINAL]);
+    if (g.code !== 0 || g.j?.state !== "live") {
+      return { ok: false, why: `the web view stopped: ${lastLine(screen) || g.line || `exit ${g.j?.exit_code}`} (hc read ${BROWSER_TERMINAL})` };
+    }
+  }
+  await hc(["kill", BROWSER_TERMINAL]);
+  return { ok: false, why: `the web view didn't answer on port ${port} within ${BROWSER_WAIT_MS / 1000} s` };
 }
 
 // ---- the board's view of tasks -------------------------------------------------------------------------------
