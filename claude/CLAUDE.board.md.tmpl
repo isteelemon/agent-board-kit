@@ -12,6 +12,14 @@ The board is mirrored to the Obsidian vault (`{{VAULT_DIR}}`) every few minutes 
   Put the topic's vault note in the description as a `[[wikilink]]` so the mirror links it.
 {{/VAULT}}
   Reply with the task ID.
+- **Theme label on every new card:** exactly one `theme-<key>` label (`-l theme-<key>`, next to the type label), key
+  from `{{BOARD_DIR}}/themes.json` (the board groups and hands out cards by theme). Pick the closest theme; a card
+  without one lands in *Unsorted*. This holds for every card you create: captures, follow-ups, reviewer and
+  manager cards. Story cards from `import_jira_csv.py` need none.
+- **Jira key on delivery cards:** a card for work in the stories theme (the delivery work of the Jira stories) names
+  its Jira key (`KEY-nnn`) in the title or description. Exception: no key at hand yet, or small ops work; then
+  create it without and say so: the board marks such cards **no Jira**, so they get a story later or stay a
+  conscious choice. Decision and meeting cards need no key.
 - **No business context on cards** (titles, descriptions, AC, notes, final summaries): only a neutral title, the
   ticket key / PR number / task ID{{#VAULT}} and the `[[vault note]]` link. Business context (findings, reasons,
   the handover of an analysis) goes into the vault only; the card links to it{{/VAULT}}.
@@ -43,7 +51,7 @@ The board is mirrored to the Obsidian vault (`{{VAULT_DIR}}`) every few minutes 
     The reviewer reviews it and forwards it to {{OWNER_NAME}}.
   - **Stay in scope:** do only what the description and AC ask. Anything else you notice (nice-to-have, refactor,
     pre-existing bug, extra test, doc gap) is a new card, not a fix: first `backlog task list --search "<keywords>"
-    --plain`, and if nothing covers it, `backlog task create "<title>" -s "To Do" --priority low -l nice-to-have
+    --plain`, and if nothing covers it, `backlog task create "<title>" -s "To Do" --priority low -l nice-to-have -l theme-<key>
     -d "Found while working on TASK-n (@<you>). <what and why it matters, file:line>"`. Use `-l follow-up` with
     `--priority medium` only for a real defect. Never put your own cards in Ready for Agent: {{OWNER_NAME}}
     decides. List them in your final summary (`Follow-ups: TASK-a, TASK-b`). At most 3 per task; batch the rest

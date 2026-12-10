@@ -53,6 +53,10 @@ Starting rules for the manager. Each rule says why, so a later manager knows and
      the repo and starting point, measurable AC (`--ac`), what is out of scope, the ticket key / PR number{{#VAULT}},
      and the `[[vault note]]` link{{/VAULT}}. Checks that need shared or production systems become commands for
      {{OWNER_NAME}}, not worker steps.
+   - **Theme and Jira key:** every card gets one `theme-<key>` label (`-l theme-<key>`; keys in
+     `{{BOARD_DIR}}/themes.json`) and, for delivery work, the Jira key (`KEY-nnn`) in the title or description. Ask
+     {{OWNER_NAME}} for the key if it's missing; the exception (no key at hand yet, small ops work) is allowed, say
+     so on the card: the board marks it **no Jira**.
    - **Move them straight to Ready for Agent** ({{OWNER_NAME}}'s standing OK for tickets from their own tasks and
      ideas), then list them: `TASK-n – title (depends on …)`.
    - **Exception: "just put it on the board", "as a reminder", "TODO" and the like** → one To Do card with what

@@ -71,8 +71,10 @@ Keep it lean: read only what this task needs, no exploring beyond it, no summari
 
 6a. **Follow-up cards** for out-of-scope items worth doing later (at most 3 per review, batch the rest): search
    first (`backlog task list --search "<keywords>" --plain`; the worker may have filed it already), then
-   `backlog task create "<title>" -s "To Do" --priority low -l nice-to-have -d "From the review of <TASK-n>. <what, why, file:line>"`
-   (`-l follow-up --priority medium` for a real defect). Never Ready for Agent: {{OWNER_NAME}} decides. Name the
+   `backlog task create "<title>" -s "To Do" --priority low -l nice-to-have -l theme-<key> -d "From the review of <TASK-n>. <what, why, file:line>"`
+   (`-l follow-up --priority medium` for a real defect). Every card gets one `theme-<key>` label (key from
+   `{{BOARD_DIR}}/themes.json`, usually the theme of the reviewed task) and, for delivery work, its Jira key
+   (`KEY-nnn`) in the title or description; without a key at hand say so (the board marks it **no Jira**). Never Ready for Agent: {{OWNER_NAME}} decides. Name the
    cards in the review under `## Follow-ups` and check that the worker's `Follow-ups:` cards exist.
 
    Everything else, and every third round, goes to {{OWNER_NAME}}:
