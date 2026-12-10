@@ -356,6 +356,10 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
   const couch = { x: lounge.x + 12, y: lounge.y + 150, w: lounge.w - 24, h: 68, bottom: couchBottom };
   const coffee = { x: lounge.x + 14, y: lounge.y + 32, w: 58, h: 70 };
   const shelf = { x: lounge.x + lounge.w - 74, y: lounge.y + 36, w: 58, h: 96 };
+  // The usage clock and its poster hang on the wall between the coffee machine and the shelf (usage.js); no
+  // spot when the lounge is too narrow for both.
+  const wallL = coffee.x + coffee.w + 8, wallR = shelf.x - 8;
+  const usage = wallR - wallL >= 112 ? { x: Math.round((wallL + wallR) / 2 - 56), y: lounge.y + 34, clock: 52, gap: 6, posterW: 54, h: 60 } : null;
   const board = { x: w - GAP - 108, y: contentH - frontH + 18, w: 96, h: 86 };
 
   // The couch first, side by side, then the coffee machine, then scattered
@@ -572,6 +576,7 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
     lift,
     couchSeats: couchCenters,
     shelf,
+    usage,
     couch,
     board,
     rugs,

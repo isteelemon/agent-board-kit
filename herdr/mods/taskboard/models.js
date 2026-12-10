@@ -56,7 +56,9 @@ export function claimRun(stdout) {
 }
 
 // the command line that starts the agent's Claude for a run
-export const startLine = (run) => `claude --model ${run.model}${run.effort && run.effort !== "default" ? ` --effort ${run.effort}` : ""}`;
+// `settings` (optional): a Claude settings file for this session only, `--settings <file>`; the board's usage
+// statusline (board/tools/usage_statusline.py), so ~/.claude/settings.json stays untouched. The path is quoted.
+export const startLine = (run, settings = null) => `claude --model ${run.model}${run.effort && run.effort !== "default" ? ` --effort ${run.effort}` : ""}${settings ? ` --settings "${settings}"` : ""}`;
 
 // text as hc keys arguments, one key per character ("space" for a blank). Typed rather than sent: hc send wraps
 // its text in <hc from=...> tags, which a shell would try to run.

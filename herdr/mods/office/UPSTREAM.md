@@ -24,6 +24,7 @@ licence in `LICENSE` (unchanged upstream text).
 | Desk placement | `place.js` | A desk sits on the rug of `person.room` when set, else its space. |
 | Room look | `draw.js` | A rug may set its own border width (`tint.border`) and label colour (`tint.label`). |
 | Task bubble | `draw.js` | `doingOf()` + `taskBubble()`: a quiet bubble over each agent with the board task it works on ("TASK-n · keywords", "Review TASK-n · …", "Agent_Comms"), read from the shared key `taskboard.doing` that the taskboard strip writes. The blocked "needs your OK" bubble wins. Without the taskboard mod the key is empty and nothing is drawn. |
+| Usage clock | `usage.js`, `place.js`, `draw.js`, `main.js` | A wall clock (ring lit by the 5h session-limit %) and a "Shift change HH:MM" poster in the lounge between coffee machine and shelf, read from `<board_dir>/usage/usage.json` (`local.json`, `readUsage()`; docs/CONTRACT.md section 14). Nothing is drawn without the file. |
 | Floor uses the rooms | `main.js` | The visible people are passed through `intoRooms(..., boardRooms(terminals()))`. |
 
 Room names are fixed texts ("Manager's office", "Review room", "Pool"); no user names appear in the mod.

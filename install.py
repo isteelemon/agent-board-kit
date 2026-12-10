@@ -507,6 +507,17 @@ def read_statuses(config_yml: str) -> list[str]:
     return []
 
 
+def plan_usage(plan: Plan) -> None:
+    """The usage clock's per-session Claude settings: the taskboard starts board agents with
+    `claude --settings <board_dir>/usage/settings.json`, so ~/.claude/settings.json stays untouched."""
+    if plan.cfg.get("usage_clock") is False:
+        return
+    board = Path(plan.cfg["board_dir"])
+    cmd = f'"{plan.cfg["python"]}" -I "{posix(board)}/tools/usage_statusline.py"'
+    settings = {"statusLine": {"type": "command", "command": cmd, "padding": 0, "refreshInterval": 30}}
+    plan_file(plan, board / "usage" / "settings.json", dumps(settings))
+
+
 def plan_board(plan: Plan, values: dict, flags: dict) -> None:
     board = Path(plan.cfg["board_dir"])
     yml = board / "backlog" / "config.yml"
@@ -687,6 +698,7 @@ def build_plan(args, paths: Paths) -> Plan:
 
     plan.lines.append(f"board ({posix(cfg['board_dir'])})")
     plan_board(plan, values, flags)
+    plan_usage(plan)
     tools = source(plan, "board/tools")
     if tools:
         for f in sorted(tools.glob("*.py")):
