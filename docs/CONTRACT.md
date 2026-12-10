@@ -88,6 +88,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `agent_comms_dir` | path or null | shared Agent_Comms folder; null = off | `null` |
 | `agent_comms_project_dirs` | list of paths or null | the Agent_Comms hook runs only in sessions started in (or below) these folders; null = every session | default `null` |
 | `obsidian_exe` | path or null | Obsidian program the taskboard's "Open review" starts on Windows; null = the standard per-user install (`~/AppData/Local/Programs/Obsidian/Obsidian.exe`). macOS/Linux use `open`/`xdg-open` | default `null` |
+| `browser_port` | integer | port of the Backlog.md web view (`backlog browser`) that the taskboard's Details button opens (`http://127.0.0.1:<port>/board/<TASK-n>`) and starts when the port doesn't answer | default `6420` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 
@@ -140,6 +141,11 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 - Of the own mods only `taskboard` reads a `local.json` (required keys: `owner_name`, `board_dir`,
   `backlog_exe`). `manager-pin` and `transcript` hold no user values (the role label is the board's, the
   session files are Claude Code's under `~/.claude`), so they need none and ignore one if install.py writes it.
+- Details (every card) opens the card in the Backlog.md web view on `browser_port`. When the port doesn't
+  answer, the taskboard starts `backlog browser -p <port> --no-open` in the board folder as a herdr-core terminal
+  without a pane (`hc run --bg --name board-web-view`), never with `--non-interactive` (that silently takes
+  another port). The web view is for description and AC only; status moves and assignees stay with the
+  taskboard and `claim.py`.
 - The taskboard opens a review note at `<vault_dir>/<vault_backlog_folder>/Reviews/<TASK-n> review.md`
   (only with a vault); the reviewer's role file writes it there.
 

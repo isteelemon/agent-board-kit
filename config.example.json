@@ -12,6 +12,7 @@
   "agent_comms_dir": null,
   "agent_comms_project_dirs": null,
   "obsidian_exe": null,
+  "browser_port": 6420,
   "deny_words_file": "~/.agent-board/deny-words.txt",
   "statuses": {
     "todo": "To Do",

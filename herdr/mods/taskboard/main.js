@@ -16,6 +16,8 @@
 //            With the strip's Stories tab (shared taskboard.view = "stories") the same part shows the Stories
 //            view instead: one folder per story card (label jira) with its progress, plus "No story"; a click
 //            opens the folder's cards with their status, a back button returns (stories.js has the rule).
+//            Every card: Details opens it in the Backlog.md web view (description and AC only; status and
+//            assignee stay with this board and claim.py), starting the web view if it isn't up.
 // User values (paths, owner name, status names, vault, Agent_Comms) come from local.json (data.js loadConfig).
 // Without it both parts show "not configured" and run nothing.
 import { View, div } from "gpui-kit";
@@ -27,7 +29,7 @@ import { storyFolders, storyGroups } from "./stories.js";
 import {
   columns, loadConfig, readTasks, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
-  sendFresh, stamp, commsPrompt, commsPeek, configFrom,
+  sendFresh, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
 } from "./data.js";
 
 const C = {
@@ -107,6 +109,7 @@ export default class Taskboard extends View {
     this.comms = []; // strip: Agent_Comms files for the owner nobody handled yet
     this.commsHold = 0; // strip: no messages round before this (ms)
     this.openStory = null; // board, Stories view: the open folder (story card id, or "none"); null = all folders
+    this.opening = null; // board: the task id whose Details click is opening (or starting) the web view
     if (checking()) { // draw the configured board from samples; run no programs, start no timers
       this.cfg = configFrom(SAMPLE_CFG);
       this.tasks = SAMPLE_TASKS;
@@ -358,6 +361,29 @@ export default class Taskboard extends View {
     cx.notify();
   }
 
+  // Details: the card in the Backlog.md web view, in the default browser. Starts the web view first if its port
+  // doesn't answer (data.js ensureBrowser); one start at a time, later clicks wait for it.
+  details(cx, t) {
+    if (this.opening) { this.say(`Starting the web view for ${this.opening}…`); cx.notify(); return; }
+    this.opening = t.id;
+    this.say(`${t.id}: opening the web view…`);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const sleep = (ms) => new Promise((done) => cx.timer.after(ms, () => done()));
+      try {
+        const r = await ensureBrowser(this.cfg, sleep);
+        if (r.ok) {
+          cx.open_url(browserUrl(this.cfg, t.id));
+          this.say(`${t.id} → web view${r.started ? ` (started on port ${this.cfg.browserPort})` : ""}`);
+        } else this.say(`Details ${t.id}: ${r.why}`, true);
+      } catch (e) {
+        this.say(`Details ${t.id}: ${e.message ?? e}`, true);
+      }
+      this.opening = null;
+      cx.notify();
+    });
+  }
+
   goTo(address) { run("agent.focus", { terminal: address }); }
 
   show(child) { run("layout.select", { stack: STAGE, child }); }
@@ -528,6 +554,7 @@ export default class Taskboard extends View {
         ["-a", "", "--add-label", "rework", "--append-notes", `Review findings (${owner}, ${stamp()}): sent back by ${owner}. Read ${where}the latest notes here; ask with -s "${S.waiting}" if it is unclear.`], "sent back")));
     }
     if (agent && (is("in_progress") || is("waiting"))) actions.push(this.btn(`go-${t.id}`, "Go to agent", "plain", () => this.goTo(agent.address)));
+    actions.push(this.btn(`dt-${t.id}`, this.opening === t.id ? "Details…" : "Details", "plain", (cx) => this.details(cx, t)));
 
     const bg = is("waiting") ? C.waitBg : is("owner_review") ? C.ownerBg : C.card;
     return v_flex().id(`card-${t.id}`).w_full().flex_none().gap(5).px(10).py(8).rounded(6)
