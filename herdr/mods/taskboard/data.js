@@ -4,7 +4,11 @@
 //   python -I tools/comms_peek.py              new Agent_Comms messages (only with Agent_Comms on)
 //   hc label <t> pickup=yes|reviewer|manager   the roles: a pool worker, the reviewer (Agent Review rounds) or
 //                                              the manager (Agent_Comms rounds, otherwise the owner's own partner)
-//   hc keys <t> / c l e a r enter, hc send     a fresh context, then the one-line prompt
+//   hc label <t> model=… effort=… model_now=…  an agent's model and effort (models.js)
+//   hc keys <t> / e x i t enter, hc get,       a fresh Claude for a hand-out or reviewer round: quit it, type
+//   hc keys <t> c l a u d e … enter, hc send   `claude --model <x> [--effort <y>]` into the shell left behind, then the
+//                                              one-line prompt (restartClaude)
+//   hc keys <t> / c l e a r enter, hc send     a fresh context, then the one-line prompt (the manager's rounds)
 //   hc run --bg ... backlog browser -p <port>  the Backlog.md web view behind Details (started once, kept running)
 //
 // Every user value comes from local.json beside main.js (written by install.py: the whole ~/.agent-board config,
@@ -12,6 +16,7 @@
 // come from `statuses` and are only ever used through their keys (todo, ready, in_progress, agent_review,
 // owner_review, waiting, done).
 import { exec, hc, readTextFile, appHome, home, terminals, agents } from "herdr";
+import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, MODEL_NOW_LABEL } from "./models.js";
 
 export const MOD = "taskboard"; // this mod's folder name under mods/ (rename here too if the folder is renamed)
 export const ROLE_LABEL = "pickup"; // "yes" = pool worker, "reviewer" = the reviewer, "manager" = the manager
@@ -89,12 +94,13 @@ export const moveTask = (cfg, id, key, extra = []) => backlog(cfg, ["task", "edi
 // the task claim.py reports ("CLAIMED TASK-n ..."); sub-task IDs stay whole (TASK-13.1, not TASK-13)
 export const claimedId = (stdout) => /CLAIMED (TASK-\d+(?:\.\d+)*)/i.exec(stdout ?? "")?.[1] ?? null;
 
-// claim.py: exit 0 claimed, 3 nothing free / not free, else an error
+// claim.py: exit 0 claimed, 3 nothing free / not free, else an error. run: its "model=<x> effort=<y>" line, or
+// null when it printed none (the caller falls back to models.js runFor)
 export async function claim(cfg, agent, taskId) {
   const args = ["-I", `${cfg.board}/tools/claim.py`, "--agent", agent, ...(taskId ? ["--task", taskId] : [])];
   const r = await exec(cfg.python, args, { cwd: cfg.board, timeout: 60000 });
   const id = claimedId(r.stdout);
-  return { ok: r.code === 0 && !!id, id, code: r.code, line: lastLine(r.stderr || r.stdout) };
+  return { ok: r.code === 0 && !!id, id, code: r.code, line: lastLine(r.stderr || r.stdout), run: claimRun(r.stdout) };
 }
 
 export async function release(cfg, agent, taskId) {
@@ -259,10 +265,12 @@ export function agentList(cfg, tasks) {
     if (a && isHeld(cfg, t)) held.set(a, t.id);
   }
   return agents().map((a) => {
-    const v = labels.get(a.address)?.[ROLE_LABEL];
+    const l = labels.get(a.address) ?? {};
+    const v = l[ROLE_LABEL];
     return {
       address: a.address, status: a.status, tab: a.tab_name, space: a.space_name, program: a.program,
       role: v === "manager" ? "manager" : v === "reviewer" ? "reviewer" : v === "yes" ? "pool" : null, holds: held.get(a.address) ?? null,
+      labels: l, model: agentModel(l), effort: agentEffort(l), modelNow: agentModelNow(l), // models.js: null = not set
     };
   });
 }
@@ -286,10 +294,70 @@ export async function cycleRole(a, list) {
   return hc(["label", a.address, `${ROLE_LABEL}=${next}`]);
 }
 
-// a fresh context (typed, so it is a command and not a message), then the prompt
-export async function sendFresh(address, text) {
-  const k = await hc(["keys", address, "/", "c", "l", "e", "a", "r", "enter"]);
+// an agent's model or effort label (models.js); value "" clears it
+export const setLabel = (address, key, value) => hc(["label", address, `${key}=${value}`]);
+
+const keys = async (address, list) => {
+  const k = await hc(["keys", address, ...list]);
   if (k.code !== 0) throw new Error(lastLine(k.stderr || k.stdout) || `hc keys exited ${k.code}`);
+};
+
+const send = async (address, text) => {
   const r = await hc(["send", address, text]);
   if (r.code !== 0) throw new Error(lastLine(r.stderr || r.stdout) || `hc send exited ${r.code}`);
+};
+
+// a fresh context (typed, so it is a command and not a message), then the prompt. The manager's rounds: the board
+// doesn't set the manager's model.
+export async function sendFresh(address, text) {
+  await keys(address, ["/", "c", "l", "e", "a", "r", "enter"]);
+  await send(address, text);
+}
+
+// ---- restarting an agent's Claude with a model and effort ------------------------------------------------------
+// Board agents run Claude Code inside a shell (herdr starts them as `powershell -NoExit -Command claude`, or a
+// shell where `claude` was typed). Typing /exit ends Claude and leaves that shell's prompt; typing the start line
+// there starts Claude again in the same terminal, pane and folder, with the flags for this session only. Typed
+// with hc keys, not hc send: send wraps text in <hc> tags. A terminal whose program is Claude itself ends with it:
+// that is reported, the board can't start it again.
+const EXIT_WAIT_MS = 15000;
+const START_WAIT_MS = 60000;
+const STEP_MS = 500;
+const isClaude = (j) => /^claude(\.exe)?$/i.test(j?.foreground?.name ?? "");
+const ready = (j) => isClaude(j) && j?.status?.app === "claude-code" && (j.status.state === "idle" || j.status.state === "done");
+
+async function terminal(address) {
+  const g = await hcJson(["get", address]);
+  if (g.code !== 0 || !g.j) throw new Error(g.line || `hc get exited ${g.code}`);
+  return g.j;
+}
+
+// run: { model, effort } (models.js). sleep(ms): a cx.timer wait. Resolves once the new Claude waits for input
+// and model_now is written; throws with the reason otherwise (the caller gives the task back).
+export async function restartClaude(address, run, sleep) {
+  let j = await terminal(address);
+  if (!isClaude(j)) throw new Error(`${address} doesn't run Claude Code (${j?.foreground?.name ?? "no program"})`);
+  await keys(address, ["/", "e", "x", "i", "t", "enter"]);
+  for (let waited = 0; isClaude(j); waited += STEP_MS) {
+    if (waited >= EXIT_WAIT_MS) throw new Error(`Claude in ${address} didn't quit within ${EXIT_WAIT_MS / 1000} s`);
+    await sleep(STEP_MS);
+    j = await terminal(address);
+    if (j.state !== "live") throw new Error(`${address} ended with Claude (its program was Claude, not a shell); start it again by hand`);
+  }
+  await keys(address, [...typedKeys(startLine(run)), "enter"]);
+  for (let waited = 0; !ready(j); waited += STEP_MS) {
+    if (waited >= START_WAIT_MS) throw new Error(`Claude in ${address} wasn't ready within ${START_WAIT_MS / 1000} s; see its tab`);
+    if (j?.status?.state === "blocked" && isClaude(j)) throw new Error(`Claude in ${address} asks something at start; see its tab`);
+    await sleep(STEP_MS);
+    j = await terminal(address);
+    if (j.state !== "live") throw new Error(`${address} ended while starting Claude`);
+  }
+  const l = await hc(["label", address, `${MODEL_NOW_LABEL}=${run.model}`]);
+  if (l.code !== 0) throw new Error(lastLine(l.stderr || l.stdout) || `hc label exited ${l.code}`);
+}
+
+// a hand-out or reviewer round: a new Claude with the run's model and effort, then the prompt
+export async function sendRun(address, run, text, sleep) {
+  await restartClaude(address, run, sleep);
+  await send(address, text);
 }

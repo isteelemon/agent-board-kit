@@ -4,13 +4,16 @@
 // task no longer clears its context. Pool workers never see messages. Two parts, by props().part:
 //   "strip"  the slim bar over the office floor: Office / Board switch, what waits for the owner, reviewer and
 //            manager, and the Manager switch. Always shown, so it runs the automatic side while Manager is on:
-//              - hands out free Ready tasks to free pool workers (claim.py, then /clear and a one-line prompt),
-//              - gives the reviewer one Agent Review task per round (/clear, then "Review round: review TASK-n"),
+//              - hands out free Ready tasks to free pool workers (claim.py, then a restart of the worker's Claude
+//                with the model and effort claim.py names, and a one-line prompt),
+//              - gives the reviewer one Agent Review task per round (a restart of its Claude with the ticket's model
+//                override or its own default, then "Review round: review TASK-n"),
 //              - gives the manager new Agent_Comms messages (/clear, then "Manager round: agent messages"),
 //                in parallel with the reviewer's round (only with Agent_Comms on),
 //              - moves a task the reviewer left in Agent Review to Waiting, so nothing hangs silently.
 //            Handing out and watching cost no tokens: only reviews and messages wake an agent.
-//   "board"  the agents (click: off -> pool -> reviewer -> manager -> off) and seven columns, To Do .. Done. Cards
+//   "board"  the agents (click: off -> pool -> reviewer -> manager -> off; on a worker's or the reviewer's chip the
+//            model and effort tags cycle its default, models.js) and seven columns, To Do .. Done. Cards
 //            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (Obsidian, only with a
 //            vault), Done, Send back. A card that belongs to a Jira story carries a chip with the story key.
 //            With the strip's Stories tab (shared taskboard.view = "stories") the same part shows the Stories
@@ -26,10 +29,11 @@ import { props, run, shared, setShared, layout, watchFolder, nextCommand, setBad
 import { planNames } from "./names.js";
 import { planDoing } from "./doing.js";
 import { storyFolders, storyGroups } from "./stories.js";
+import { runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import {
   columns, loadConfig, readTasks, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
-  sendFresh, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
+  sendFresh, sendRun, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
 } from "./data.js";
 
 const C = {
@@ -39,6 +43,8 @@ const C = {
   mgr: "#b69cf0", mgrBg: "#241d36", rev: "#f08fc0", revBg: "#35202d", waitBg: "#2a2416", ownerBg: "#1d2a24",
   story: "#8fb4ff", storyBg: "#1b2540",
 };
+const MODEL_COLOR = { opus: "#c99cf5", sonnet: "#7fc4f0", haiku: "#7fdca8" };
+const MODEL_BG = { opus: "#2b2040", sonnet: "#18283a", haiku: "#17291f" };
 const STATUS_COLOR = { working: C.working, blocked: C.blocked, done: C.done, idle: C.idle };
 const COL_COLOR = {
   todo: C.muted, ready: C.accent, in_progress: C.working, agent_review: C.rev, owner_review: C.blocked,
@@ -77,7 +83,7 @@ const stillOn = (r, list) => {
 const SAMPLE_CFG = { owner_name: "Alex", board_dir: "C:/check/board", backlog_exe: "backlog", vault_dir: "C:/check/vault", agent_comms_dir: "C:/check/comms" };
 const SAMPLE_TASKS = [
   { id: "TASK-1", title: "Sample to do", status: "To Do", priority: "low", labels: ["nice-to-have"] },
-  { id: "TASK-2", title: "Sample ready", status: "Ready for Agent", priority: "high", acceptanceCriteriaCount: 2, acceptanceCriteriaCompleted: 0 },
+  { id: "TASK-2", title: "Sample ready", status: "Ready for Agent", priority: "high", acceptanceCriteriaCount: 2, acceptanceCriteriaCompleted: 0, labels: ["model-opus", "effort-high"] },
   { id: "TASK-3", title: "Sample blocked", status: "Ready for Agent", isReady: false, dependencies: ["TASK-4"] },
   { id: "TASK-4", title: "Sample in progress", status: "In Progress", assignees: ["@t1"], labels: ["rework"] },
   { id: "TASK-5", title: "Sample agent review", status: "Agent Review", assignees: ["@t2"] },
@@ -89,6 +95,8 @@ const SAMPLE_TASKS = [
   { id: "TASK-10.1", title: "Sample sub-task", status: "In Progress", parentTaskId: "TASK-10", assignees: ["@t4"] },
   { id: "TASK-11", title: "Sample fallback member (ABC-101)", status: "Done", updatedAt: "2026-01-02 10:00" },
 ];
+// a cx.timer wait, for the steps of an agent's restart (data.js restartClaude)
+const sleeper = (cx) => (ms) => new Promise((done) => cx.timer.after(ms, () => done()));
 const oldest = (list) => list.slice().sort((a, b) => String(a.updatedAt ?? a.createdAt).localeCompare(String(b.updatedAt ?? b.createdAt)))[0];
 
 export default class Taskboard extends View {
@@ -251,12 +259,14 @@ export default class Taskboard extends View {
     cx.notify();
   }
 
-  // claims taskId (or the next free task) for the first free pool worker, then sends it the prompt in a fresh
-  // context. A failed send gives the task back.
+  // claims taskId (or the next free task) for the first free pool worker, restarts its Claude with the model and
+  // effort claim.py names (or, from a claim.py without that line, the ticket's override, then the worker's default),
+  // then sends it the prompt. A failed restart or send gives the task back and rests the worker for COOL_MS.
   async handOut(cx, taskId) {
     const free = available(agentList(this.cfg, this.tasks), this.cooling);
     if (!free.length) { this.say("No free worker in the pool. Click agents above the columns to add them.", true); cx.notify(); return false; }
     const agent = free[0].address;
+    const labels = free[0].labels;
     this.busy[agent] = true;
     if (taskId) this.busy[taskId] = true;
     cx.notify();
@@ -266,14 +276,18 @@ export default class Taskboard extends View {
       if (!got.ok) {
         this.say(got.code === 3 ? (taskId ? `${taskId} is no longer free.` : `Nothing free in ${this.cfg.statuses.ready}.`) : `claim failed: ${got.line}`, got.code !== 3);
       } else {
+        const run = got.run ?? runFor(this.tasks.find((t) => t.id === got.id), labels);
+        this.say(`${got.id} → @${agent}: starting ${runTag(run)}…`);
+        cx.notify();
         try {
-          await sendFresh(agent, workerPrompt(got.id, agent, this.cfg));
+          await sendRun(agent, run, workerPrompt(got.id, agent, this.cfg), sleeper(cx));
           this.cooling[agent] = Date.now() + COOL_MS;
-          this.say(`${got.id} → @${agent}`);
+          this.say(`${got.id} → @${agent} (${runTag(run)})`);
           ok = true;
         } catch (e) {
+          this.cooling[agent] = Date.now() + COOL_MS;
           await release(this.cfg, agent, got.id);
-          this.say(`Couldn't reach ${agent} (${e.message ?? e}); ${got.id} is back in ${this.cfg.statuses.ready}.`, true);
+          this.say(`Couldn't start ${agent}; ${got.id} is back in ${this.cfg.statuses.ready}: ${e.message ?? e}`, true);
         }
       }
     } catch (e) {
@@ -341,12 +355,18 @@ export default class Taskboard extends View {
       cx.notify();
     }
     const rv = !this.review && reviewerFree(list);
-    const t = rv && oldest(this.tasks.filter((x) => isIn(this.cfg, x, "agent_review")));
+    const t = rv && !(this.cooling[rv.address] > Date.now()) && oldest(this.tasks.filter((x) => isIn(this.cfg, x, "agent_review")));
     if (!t) return;
-    await sendFresh(rv.address, reviewerPrompt(t.id, assignee(t), this.cfg));
+    const run = runFor(t, rv.labels); // the ticket's override, else the reviewer's default; no Opus cap for the reviewer
+    try {
+      await sendRun(rv.address, run, reviewerPrompt(t.id, assignee(t), this.cfg), sleeper(cx));
+    } catch (e) {
+      this.cooling[rv.address] = Date.now() + COOL_MS; // not again on the next tick
+      throw new Error(`couldn't start the reviewer for ${t.id}: ${e.message ?? e}`);
+    }
     this.review = { id: t.id, at: Date.now(), agent: rv.address, seenWorking: false };
     setShared(REVIEWING, { id: t.id, at: Date.now() });
-    this.say(`${t.id} → reviewer @${rv.address}`);
+    this.say(`${t.id} → reviewer @${rv.address} (${runTag(run)})`);
     cx.notify();
   }
 
@@ -355,6 +375,20 @@ export default class Taskboard extends View {
     this.busy[a.address] = true;
     cx.spawn(async (cx) => {
       const r = await cycleRole(a, list);
+      if (r.code !== 0) this.say(`hc label ${a.address}: ${(r.stderr || r.stdout).trim()}`, true);
+      delete this.busy[a.address];
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // a click on an agent's model or effort tag: the next value of that label (models.js nextModel / nextEffort).
+  // Takes effect at the agent's next hand-out or review round, when the board restarts its Claude.
+  setRun(cx, a, key, value) {
+    if (this.busy[a.address]) return;
+    this.busy[a.address] = true;
+    cx.spawn(async (cx) => {
+      const r = await setLabel(a.address, key, value);
       if (r.code !== 0) this.say(`hc label ${a.address}: ${(r.stderr || r.stdout).trim()}`, true);
       delete this.busy[a.address];
       cx.notify();
@@ -504,7 +538,25 @@ export default class Taskboard extends View {
       .child(dot(color))
       .child(mono(11, C.text, a.address))
       .child(mono(11, C.muted, a.tab ?? ""))
-      .child(mono(10, isMgr ? C.mgr : isRev ? C.rev : a.holds ? C.working : a.role === "pool" ? C.accent : C.dim, tag));
+      .child(mono(10, isMgr ? C.mgr : isRev ? C.rev : a.holds ? C.working : a.role === "pool" ? C.accent : C.dim, tag))
+      .when(!isMgr, (el) => el.children(this.runTags(a)));
+  }
+
+  // the model and effort tags on an agent's chip: its default (labels model= / effort=, dim when not set) and, when
+  // the board last started it on another model (label model_now), that one. A click cycles the tag.
+  runTags(a) {
+    const model = a.model ?? DEFAULT_MODEL;
+    const tag = (id, text, color, bg, set, onClick) => div().id(id).flex_none().px(5).rounded(3).bg(set ? bg : "#00000000")
+      .border(1).border_color(set ? color : C.line).font_family(MONO).text_size(10).text_color(set ? color : C.dim)
+      .cursor_pointer().hover((st) => st.opacity(0.8))
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+      .child(text);
+    const tags = [
+      tag(`am-${a.address}`, model, MODEL_COLOR[model], MODEL_BG[model], !!a.model, (cx) => this.setRun(cx, a, MODEL_LABEL, nextModel(a.model))),
+      tag(`ae-${a.address}`, a.effort ?? "effort", C.soft, C.raised, !!a.effort, (cx) => this.setRun(cx, a, EFFORT_LABEL, nextEffort(a.effort))),
+    ];
+    if (a.modelNow && a.modelNow !== model) tags.push(mono(10, MODEL_COLOR[a.modelNow] ?? C.muted, `now ${a.modelNow}`));
+    return tags;
   }
 
   // the story key chip on a card in the columns; a click opens the story's folder in the Stories view
@@ -513,6 +565,14 @@ export default class Taskboard extends View {
       .font_family(MONO).text_size(10).text_color(C.story).cursor_pointer().hover((st) => st.opacity(0.8))
       .on_click((_e, cx) => { cx.stop_propagation(); this.showStories(g.story); cx.notify(); })
       .child(`▤ ${g.key ?? g.story}`);
+  }
+
+  // a ticket's model or effort override (labels model-* / effort-*, models.js) as a chip
+  runChip(t, l) {
+    const m = /^model-(\w+)$/.exec(l)?.[1];
+    return div().id(`rl-${t.id}-${l}`).flex_none().px(5).rounded(3).bg(m ? MODEL_BG[m] : C.raised).border(1)
+      .border_color(m ? MODEL_COLOR[m] : C.line).font_family(MONO).text_size(10).text_color(m ? MODEL_COLOR[m] : C.soft)
+      .child(m ? `◆ ${m}` : `effort ${l.replace(/^effort-/, "")}`);
   }
 
   card(t, agents, reviewing, groups) {
@@ -530,7 +590,11 @@ export default class Taskboard extends View {
     if (t.acceptanceCriteriaCount) facts.push(mono(10, t.acceptanceCriteriaCompleted === t.acceptanceCriteriaCount ? C.working : C.muted, `AC ${t.acceptanceCriteriaCompleted}/${t.acceptanceCriteriaCount}`));
     if (t.isReady === false) facts.push(mono(10, C.red, `blocked by ${(t.dependencies ?? []).join(", ")}`));
     const LABEL_LOOK = { rework: ["#3b1d24", C.red], "nice-to-have": ["#152a40", "#6fb3f2"], "agent-comms": [C.mgrBg, C.mgr] }; // nice-to-have: filed by an agent, waits for the owner
-    for (const l of t.labels ?? []) { const [lb, lf] = LABEL_LOOK[l] ?? [C.raised, C.soft]; facts.push(div().px(5).rounded(3).bg(lb).font_family(SANS).text_size(10).text_color(lf).child(l)); }
+    for (const l of t.labels ?? []) {
+      if (isRunLabel(l)) { facts.push(this.runChip(t, l)); continue; }
+      const [lb, lf] = LABEL_LOOK[l] ?? [C.raised, C.soft];
+      facts.push(div().px(5).rounded(3).bg(lb).font_family(SANS).text_size(10).text_color(lf).child(l));
+    }
     if (is("agent_review")) facts.push(mono(10, C.rev, reviewing?.id === t.id ? "reviewer reviewing…" : reviewer(agents) ? "queued for the reviewer" : "no reviewer: give an agent the role"));
 
     const note = reviewNote(cfg, t.id);
@@ -600,7 +664,7 @@ export default class Taskboard extends View {
         .child(h_flex().id("tb-agents").flex_1().min_w(0).gap(6).overflow_x_scrollbar()
           .children(agents.map((a) => this.agentChip(a, agents)))
           .when(!agents.length, (el) => el.child(mono(11, C.dim, "no agents running"))))
-        .child(mono(10, C.dim, "click: pool → reviewer → manager → off"))
+        .child(mono(10, C.dim, "click: pool → reviewer → manager → off · tags: model, effort"))
         .child(this.btn("tb-next", `Hand out next${freeTasks.length ? ` (${freeTasks.length})` : ""}`, "go",
           (cx) => cx.spawn(async (cx) => { await this.handOut(cx); }), !freeTasks.length || !freeAgents.length)))
       .when(!!this.problem, (el) => el.child(mono(11, C.red, `backlog: ${this.problem}`)))
