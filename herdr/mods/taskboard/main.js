@@ -31,7 +31,7 @@ import { planNames } from "./names.js";
 import { planDoing } from "./doing.js";
 import { sections, noJira } from "./themes.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey } from "./stories.js";
-import { runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
+import { reviewerRun, REVIEWER_MODEL, runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
@@ -371,7 +371,7 @@ export default class Taskboard extends View {
     const rv = !this.review && reviewerFree(list);
     const t = rv && !(this.cooling[rv.address] > Date.now()) && oldest(this.tasks.filter((x) => isIn(this.cfg, x, "agent_review")));
     if (!t) return;
-    const run = runFor(t, rv.labels); // the ticket's override, else the reviewer's default; no Opus cap for the reviewer
+    const run = reviewerRun(t, rv.labels); // always Opus (model-* label and chip ignored), effort as usual; no Opus cap for the reviewer
     let started;
     try {
       started = await sendRun(rv.address, run, reviewerPrompt(t.id, assignee(t), this.cfg), sleeper(cx), this.cfg.usageSettings);
@@ -560,17 +560,18 @@ export default class Taskboard extends View {
   // the model and effort tags on an agent's chip: its default (labels model= / effort=, dim when not set) and, when
   // the board last started it on another model (label model_now), that one. A click cycles the tag.
   runTags(a) {
-    const model = a.model ?? DEFAULT_MODEL;
+    const fixed = a.role === "reviewer"; // the reviewer always runs on Opus; its chip tag is not a setting
+    const model = fixed ? REVIEWER_MODEL : a.model ?? DEFAULT_MODEL;
     const tag = (id, text, color, bg, set, onClick) => div().id(id).flex_none().px(5).rounded(3).bg(set ? bg : "#00000000")
       .border(1).border_color(set ? color : C.line).font_family(MONO).text_size(10).text_color(set ? color : C.dim)
       .cursor_pointer().hover((st) => st.opacity(0.8))
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(text);
     const tags = [
-      tag(`am-${a.address}`, model, MODEL_COLOR[model], MODEL_BG[model], !!a.model, (cx) => this.setRun(cx, a, MODEL_LABEL, nextModel(a.model))),
+      tag(`am-${a.address}`, model, MODEL_COLOR[model], MODEL_BG[model], fixed || !!a.model, (cx) => { if (!fixed) this.setRun(cx, a, MODEL_LABEL, nextModel(a.model)); }),
       tag(`ae-${a.address}`, a.effort ?? "effort", C.soft, C.raised, !!a.effort, (cx) => this.setRun(cx, a, EFFORT_LABEL, nextEffort(a.effort))),
     ];
-    if (a.modelNow && a.modelNow !== model) tags.push(mono(10, MODEL_COLOR[a.modelNow] ?? C.muted, `now ${a.modelNow}`));
+    if (a.modelNow && a.modelNow !== model && !fixed) tags.push(mono(10, MODEL_COLOR[a.modelNow] ?? C.muted, `now ${a.modelNow}`));
     return tags;
   }
 

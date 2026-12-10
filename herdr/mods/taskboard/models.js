@@ -49,6 +49,13 @@ export function runFor(task, labels) {
   return { model: o.model ?? agentModel(labels) ?? DEFAULT_MODEL, effort: o.effort ?? agentEffort(labels) ?? "default" };
 }
 
+// the reviewer's round: always Opus, whatever the ticket's model-* label or the reviewer's chip says (TASK-84).
+// Effort as for any ticket: the ticket's effort-* label, else the reviewer's effort label, else default.
+export const REVIEWER_MODEL = "opus";
+export function reviewerRun(task, labels) {
+  return { ...runFor(task, labels), model: REVIEWER_MODEL };
+}
+
 // claim.py's line after a claim: "model=<sonnet|opus|haiku> effort=<low|medium|high|default>"; null when it has none
 export function claimRun(stdout) {
   const m = /^\s*model=(sonnet|opus|haiku)\s+effort=(low|medium|high|default)\s*$/m.exec(stdout ?? "");

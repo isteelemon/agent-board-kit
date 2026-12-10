@@ -236,8 +236,12 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   - Hand-out: the values come from `claim.py`'s line `model=<sonnet|opus|haiku> effort=<low|medium|high|default>`
     after a claim (`default` = no `--effort` flag). Without that line: the ticket's override, then the agent's
     labels, then Sonnet / default effort.
-  - Reviewer round: the ticket's override, then the reviewer's labels, then Sonnet / default effort (the reviewer is
-    not counted against the Opus cap).
+  - Reviewer round: always `--model opus`, whatever the ticket's `model-*` label or the reviewer's `model` label
+    says; the chip shows the reviewer as `opus` and its model tag is not clickable. Effort as for any ticket: the
+    ticket's `effort-*` label, then the reviewer's `effort` label, then default (the reviewer is not counted
+    against the Opus cap).
+  - Manager: started on Opus by hand and never restarted by the board (its rounds are `/clear` + prompt). Were the
+    board ever to restart it, it would use `opus` too.
   - A failed restart gives a handed-out task back (`claim.py --release`) and rests the agent for 90 s; a failed
     reviewer start leaves the task in Agent Review and rests the reviewer for 90 s.
   - **Not back to the releaser (TASK-83):** every release marks the task `released-<agent>` (section 13a). The
@@ -326,7 +330,7 @@ at each hand-out and reviewer round; nothing types `/model` or `/effort`, and no
   flag: Claude's own default).
 - **Resolution:** the task labels `model-<m>` / `effort-<e>` (Backlog.md labels, dash, set by the manager or the
   owner) beat the agent's terminal labels `model=<m>` / `effort=<e>` (section 7). Neither: `sonnet` and
-  `default`. Model and effort resolve separately. The task labels also set the reviewer's round on that task.
+  `default`. Model and effort resolve separately. The task's `effort-*` label also sets the reviewer's round on that task; its `model-*` label does not (the reviewer always runs on Opus, see section 7).
 - **Opus cap:** at most one pool worker runs on Opus. The count is board state: tasks In Progress with the label
   `run-opus` whose assignee is not the reviewer or the manager (terminal label `pickup=reviewer|manager`; an
   assignee whose labels can't be read counts). Tasks in Waiting, Agent Review and later don't count. While the
