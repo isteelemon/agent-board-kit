@@ -215,7 +215,12 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   typing `/exit` (`hc keys`), waits until the terminal's foreground program is no longer Claude, types
   `claude --model <x> [--effort <y>]` + Enter into the shell left behind (`hc keys`, one key per character: `hc send`
   would wrap the text in `<hc>` tags), waits until Claude reports idle, writes `model_now=<x>`, then sends the
-  prompt (`hc send`). The restart replaces `/clear`. Board agents must therefore run Claude inside a shell (herdr
+  prompt (`hc send`). The restart replaces `/clear`.
+  - **Typable start line (TASK-75):** `hc keys` has keys for `a-z 0-9 . / - ' \ = , [ ]` and `space`; a capital is
+    `shift+<letter>`; there is no key for `" : _ ~ % $ @ ( ) +`, and one unknown key fails the whole call. The board
+    builds and checks the line **before** `/exit` (`models.js` `typable`), so an untypable line never leaves the
+    agent in a bare shell. Paths in it (section 14) are typed relative to the agent's folder (`hc get` `cwd`).
+  Board agents must therefore run Claude inside a shell (herdr
   starts them as `powershell -NoExit -Command claude`); a terminal whose program is Claude itself ends with it,
   and the board reports that and gives the task back. The new session gets only `--model` and `--effort`: other
   flags the agent was first started with are not carried over.
@@ -335,7 +340,11 @@ Decided by the owner on 2026-12-10. The office lounge shows how much of Claude's
 The data is Claude Code's statusLine `rate_limits`, which a Team login gets after the first response.
 
 - **Data path:** the taskboard starts every board agent's Claude (hand-out and reviewer round, section 13) with
-  `--settings "<board_dir>/usage/settings.json"`, which holds only
+  `--settings <board_dir>/usage/settings.json`, typed **relative to the agent's folder** (e.g.
+  `../my-board/usage/settings.json`; `models.js` `settingsArg`), because `hc keys` can't type a drive-letter
+  colon or a double quote. A path with a space is typed in single quotes. When no typable relative path exists
+  (another drive, `_` or `(` in the path) the agent starts **without** `--settings` and the board's note says
+  "usage clock off for this start": the clock is optional, a hand-out never fails because of it. The file holds only
   `statusLine: { type: "command", command: "<python> -I <board_dir>/tools/usage_statusline.py", padding: 0,
   refreshInterval: 30 }`. `--settings` lasts one session, so `~/.claude/settings.json` is never touched and the
   owner's own sessions show no statusline. `usage_clock: false` leaves the flag out.

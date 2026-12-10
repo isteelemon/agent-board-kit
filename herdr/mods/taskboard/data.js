@@ -16,7 +16,7 @@
 // come from `statuses` and are only ever used through their keys (todo, ready, in_progress, agent_review,
 // owner_review, waiting, done).
 import { exec, hc, readTextFile, appHome, home, terminals, agents } from "herdr";
-import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, MODEL_NOW_LABEL } from "./models.js";
+import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, typable, settingsArg, MODEL_NOW_LABEL } from "./models.js";
 
 export const MOD = "taskboard"; // this mod's folder name under mods/ (rename here too if the folder is renamed)
 export const ROLE_LABEL = "pickup"; // "yes" = pool worker, "reviewer" = the reviewer, "manager" = the manager
@@ -334,11 +334,18 @@ async function terminal(address) {
   return g.j;
 }
 
-// run: { model, effort } (models.js). sleep(ms): a cx.timer wait. Resolves once the new Claude waits for input
-// and model_now is written; throws with the reason otherwise (the caller gives the task back).
+// run: { model, effort } (models.js). settings: the usage clock's settings file (absolute) or null. sleep(ms): a
+// cx.timer wait. Resolves once the new Claude waits for input and model_now is written, with { usageOff }: null, or
+// why this start runs without --settings (the path can't be typed from the agent's folder: models.js settingsArg).
+// Throws with the reason otherwise (the caller gives the task back). The start line is built and checked before
+// /exit, so a line hc keys can't type never leaves the agent in a bare shell (TASK-75).
 export async function restartClaude(address, run, sleep, settings = null) {
   let j = await terminal(address);
   if (!isClaude(j)) throw new Error(`${address} doesn't run Claude Code (${j?.foreground?.name ?? "no program"})`);
+  const arg = settingsArg(settings, j.cwd);
+  const usageOff = settings && !arg ? `--settings ${settings} can't be typed from ${j.cwd ?? "an unknown folder"}` : null;
+  const line = startLine(run, arg);
+  if (!typable(line)) throw new Error(`can't type the start line for ${address} with hc keys: ${line}`);
   await keys(address, ["/", "e", "x", "i", "t", "enter"]);
   for (let waited = 0; isClaude(j); waited += STEP_MS) {
     if (waited >= EXIT_WAIT_MS) throw new Error(`Claude in ${address} didn't quit within ${EXIT_WAIT_MS / 1000} s`);
@@ -346,7 +353,7 @@ export async function restartClaude(address, run, sleep, settings = null) {
     j = await terminal(address);
     if (j.state !== "live") throw new Error(`${address} ended with Claude (its program was Claude, not a shell); start it again by hand`);
   }
-  await keys(address, [...typedKeys(startLine(run, settings)), "enter"]);
+  await keys(address, [...typedKeys(line), "enter"]);
   for (let waited = 0; !ready(j); waited += STEP_MS) {
     if (waited >= START_WAIT_MS) throw new Error(`Claude in ${address} wasn't ready within ${START_WAIT_MS / 1000} s; see its tab`);
     if (j?.status?.state === "blocked" && isClaude(j)) throw new Error(`Claude in ${address} asks something at start; see its tab`);
@@ -356,10 +363,13 @@ export async function restartClaude(address, run, sleep, settings = null) {
   }
   const l = await hc(["label", address, `${MODEL_NOW_LABEL}=${run.model}`]);
   if (l.code !== 0) throw new Error(lastLine(l.stderr || l.stdout) || `hc label exited ${l.code}`);
+  return { usageOff };
 }
 
-// a hand-out or reviewer round: a new Claude with the run's model and effort, then the prompt
+// a hand-out or reviewer round: a new Claude with the run's model and effort, then the prompt; -> restartClaude's
+// { usageOff }
 export async function sendRun(address, run, text, sleep, settings = null) {
-  await restartClaude(address, run, sleep, settings);
+  const started = await restartClaude(address, run, sleep, settings);
   await send(address, text);
+  return started;
 }
