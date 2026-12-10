@@ -6,8 +6,10 @@
 Card shape: title "<KEY>: <Jira summary>", --ref <jira_base_url>/browse/<KEY> (no ref when jira_base_url is not
 set), label jira, status "waiting" (from the config's statuses). No description, AC or comments are copied.
 
-Skipped: keys that already appear in a card title anywhere on the board (tasks, Done, drafts, archive),
-keys repeated in the CSV, Epic rows (no epics as cards) and, when jira_project is set, keys of other projects.
+Skipped: keys that already have a story card anywhere on the board (tasks, Done, drafts, archive), that is
+a card with label jira whose title starts with the key; a key that only appears inside another card's title
+(e.g. "Fix for ABC-12") does not count, so that story still gets its card. Also skipped: keys repeated in the
+CSV, Epic rows (no epics as cards) and, when jira_project is set, keys of other projects.
 So a second --apply on the same CSV creates nothing.
 
 The CSV is read by header position (Jira repeats column names such as Sprint); only "Issue key",
@@ -67,7 +69,7 @@ JIRA_BROWSE = f"{CFG['jira_base_url'].rstrip('/')}/browse/" if CFG.get("jira_bas
 JIRA_PROJECT = str(CFG["jira_project"]).strip().upper() if CFG.get("jira_project") else None
 LABEL = "jira"
 STATUS = CFG["statuses"]["waiting"]
-KEY_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9_]+-\d+)(?!\d)")
+STORY_KEY_RE = re.compile(r"\s*([A-Z][A-Z0-9_]+-\d+)\b")  # a story card's own key: at the start of its title
 SCALAR_STYLES = {">", ">-", ">+", "|", "|-", "|+"}
 # Header names, lower case, first match wins. Jira labels the export in the user's UI language (English or German)
 # and newer Jira Cloud says "work item" instead of "issue".
@@ -97,38 +99,67 @@ def backlog(board: Path, *args: str) -> str:
     return r.stdout
 
 
-def file_title(path: Path) -> str:
-    """Title from a task file's front matter; handles wrapped titles (title: >-) without a YAML library."""
+def unquote(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1]
+    return value
+
+
+def front_matter(path: Path) -> tuple[str, list[str]]:
+    """Title and labels from a task file's front matter, without a YAML library. Handles wrapped titles
+    (title: >-) and both label styles (labels: [a, b] and a "- a" block list)."""
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    title, labels = "", []
     if not lines or lines[0].strip() != "---":
-        return ""
+        return title, labels
     for i, line in enumerate(lines[1:], start=1):
         if line.strip() == "---":
-            return ""
-        if not line.startswith("title:"):
-            continue
-        value = line[len("title:"):].strip()
-        if value in SCALAR_STYLES:
-            parts = []
-            for nxt in lines[i + 1:]:
-                if nxt and not nxt[0].isspace():
-                    break
-                parts.append(nxt.strip())
-            return " ".join(p for p in parts if p)
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        return value
-    return ""
+            break
+        if line.startswith("title:"):
+            value = line[len("title:"):].strip()
+            if value in SCALAR_STYLES:
+                parts = []
+                for nxt in lines[i + 1:]:
+                    if nxt and not nxt[0].isspace():
+                        break
+                    parts.append(nxt.strip())
+                title = " ".join(p for p in parts if p)
+            else:
+                title = unquote(value)
+        elif line.startswith("labels:"):
+            value = line[len("labels:"):].strip()
+            if value.startswith("["):
+                labels = [unquote(v) for v in value.strip("[]").split(",") if v.strip()]
+            elif value:
+                labels = [unquote(value)]
+            else:
+                for nxt in lines[i + 1:]:
+                    item = nxt.strip()
+                    if not item.startswith("- "):
+                        break
+                    labels.append(unquote(item[2:]))
+    return title, labels
 
 
-def board_titles(board: Path) -> list[str]:
-    """All card titles: every listed task (any status) plus drafts and archived tasks, which the list leaves out."""
-    titles = [t.get("title") or "" for t in json.loads(backlog(board, "task", "list", "--json")).get("tasks", [])]
+def story_key(title: str, labels: list[str]) -> str | None:
+    """The card's own Jira key if it is a story card: label jira and a key at the start of its title."""
+    if LABEL not in (lbl.strip().lower() for lbl in labels):
+        return None
+    m = STORY_KEY_RE.match(title or "")
+    return m.group(1) if m else None
+
+
+def story_keys(board: Path) -> set[str]:
+    """Keys of the story cards anywhere on the board: every listed task (any status) plus drafts and archived
+    tasks, which the list leaves out. A key that only appears inside another card's title does not count."""
+    cards = [(t.get("title") or "", t.get("labels") or [])
+             for t in json.loads(backlog(board, "task", "list", "--json")).get("tasks", [])]
     for sub in ("drafts", "archive/tasks", "archive/drafts", "completed"):
         folder = board / "backlog" / sub
         if folder.is_dir():
-            titles += [file_title(p) for p in sorted(folder.glob("*.md"))]
-    return titles
+            cards += [front_matter(p) for p in sorted(folder.glob("*.md"))]
+    return {k for title, labels in cards if (k := story_key(title, labels))}
 
 
 def read_csv(path: Path) -> list[dict]:
@@ -174,7 +205,7 @@ def main() -> int:
         sys.exit(f"import: {a.csv} not found")
 
     stories = read_csv(a.csv)
-    known = {k for title in board_titles(board) for k in KEY_RE.findall(title)}
+    known = story_keys(board)
     create, skipped, seen = [], [], set()
     for s in stories:
         key = s["key"]
@@ -189,7 +220,7 @@ def main() -> int:
         elif not s["summary"]:
             skipped.append((key, "no summary"))
         elif key in known:
-            skipped.append((key, "already on the board"))
+            skipped.append((key, "story card already on the board"))
         else:
             create.append(s)
         seen.add(key)
