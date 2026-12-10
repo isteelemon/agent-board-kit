@@ -7,9 +7,11 @@
     python -I <board_dir>/tools/claim.py --peek              show what would be claimed, change nothing
 
 The agent name defaults to the herdr terminal id ($HC_TERMINAL_ID, e.g. t10) and is stored as the assignee @t10.
-Next task: sent-back tasks (label rework) first, then highest priority, then board order (ordinal), then lowest id.
-Only tasks whose dependencies are done (isReady) and that nobody holds count. A lock file around pick-and-edit
-makes the claim atomic.
+Next task: sent-back tasks (label rework) first, then highest priority, then board order (ordinal), then lowest id
+(sub-task ids by their numeric parts: TASK-13 < TASK-13.1 < TASK-13.2 < TASK-14).
+Only tasks whose dependencies are done (isReady) and that nobody holds count. Story cards (label jira) are never
+handed out, not even from the ready column; a story's own status does not block its sub-tasks. A lock file around
+pick-and-edit makes the claim atomic.
 
 Board, backlog exe and column names come from ~/.agent-board/config.json ($AGENT_BOARD_CONFIG overrides).
 Exit codes: 0 claimed (prints the task), 3 nothing to claim, 2 not configured, 1 error.
@@ -28,6 +30,7 @@ from pathlib import Path
 DEFAULT_STATUSES = {"todo": "To Do", "ready": "Ready for Agent", "in_progress": "In Progress",
                     "agent_review": "Agent Review", "owner_review": None, "waiting": "Waiting", "done": "Done"}
 PRIORITY = {"high": 0, "medium": 1, "low": 2}
+STORY_LABEL = "jira"  # story cards imported from Jira (import_jira_csv.py): parents, never worked by an agent
 STALE_LOCK_S = 60
 WAIT_LOCK_S = 20
 
@@ -86,14 +89,20 @@ def backlog(*args: str) -> str:
     return r.stdout
 
 
-def task_number(t: dict) -> float:
-    tail = str(t["id"]).split("-")[-1]
-    return int(tail) if tail.isdigit() else 1e12
+def task_number(t: dict) -> tuple:
+    """Numeric parts of the id for the tie-break: TASK-13 -> (13,), TASK-13.1 -> (13, 1). Unparsable ids last."""
+    parts = str(t["id"]).split("-")[-1].split(".")
+    return tuple(int(x) for x in parts) if all(x.isdigit() for x in parts) else (float("inf"),)
+
+
+def is_story(t: dict) -> bool:
+    return STORY_LABEL in [str(label).lower() for label in (t.get("labels") or [])]
 
 
 def ready_tasks() -> list[dict]:
     tasks = json.loads(backlog("task", "list", "-s", READY, "--json")).get("tasks", [])
-    free = [t for t in tasks if not t.get("archived") and t.get("isReady", True) and not t.get("assignees")]
+    free = [t for t in tasks if not t.get("archived") and t.get("isReady", True) and not t.get("assignees")
+            and not is_story(t)]  # the parent's status is not looked at: a Waiting story never blocks a sub-task
     return sorted(free, key=lambda t: ("rework" not in (t.get("labels") or []),  # sent back from review: first
                                        PRIORITY.get((t.get("priority") or "").lower(), 3),
                                        t.get("ordinal") if t.get("ordinal") is not None else 1e12,
@@ -161,7 +170,7 @@ def main() -> int:
             tid = norm_id(a.task)
             pick = next((t for t in tasks if t["id"].upper() == tid), None)
             if not pick:
-                print(f"claim: {tid} is not free in {READY} (taken, blocked by dependencies, or another status)", file=sys.stderr)
+                print(f"claim: {tid} is not free in {READY} (taken, blocked by dependencies, a story card, or another status)", file=sys.stderr)
                 return 3
         else:
             if not tasks:
