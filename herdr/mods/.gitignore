@@ -1,2 +1,5 @@
 # install.py writes local.json per mod; it holds the user's paths and never goes into the kit
 */local.json
+# herdr-app check writes these into the checked mod folder
+*/gpui-kit.d.ts
+*/jsconfig.json
