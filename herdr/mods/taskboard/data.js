@@ -291,7 +291,7 @@ export function agentList(cfg, tasks) {
     const l = labels.get(a.address) ?? {};
     const v = l[ROLE_LABEL];
     return {
-      address: a.address, status: a.status, tab: a.tab_name, space: a.space_name, program: a.program,
+      address: a.address, status: a.status, tab: a.tab_name, tabId: a.tab, tabIndex: a.tab_index, space: a.space_name, program: a.program,
       role: v === "manager" ? "manager" : v === "reviewer" ? "reviewer" : v === "yes" ? "pool" : null, holds: held.get(a.address) ?? null,
       labels: l, model: agentModel(l), effort: agentEffort(l), modelNow: agentModelNow(l), // models.js: null = not set
     };

@@ -26,8 +26,8 @@
 // Without it both parts show "not configured" and run nothing.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, checking } from "herdr";
-import { planNames } from "./names.js";
+import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking } from "herdr";
+import { planNames, planTabNames } from "./names.js";
 import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedText } from "./waiting.js";
 import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
@@ -62,6 +62,7 @@ const COUNTS = "taskboard.counts"; // shared: what the board part read last
 const REVIEWING = "taskboard.reviewing"; // shared: {id, at} the task the reviewer reviews now
 const MESSAGING = "taskboard.messaging"; // shared: {at} while the manager handles Agent_Comms messages
 const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the strip named after their task (names.js)
+const TAB_NAMES = "taskboard.tabNames"; // shared: {tab: name} tabs the strip named "<address> · TASK-n|role" (names.js, TASK-123)
 const WAITING = "taskboard.waiting"; // shared: {task: {agent, since, nudged?}} Waiting tasks held by a non-manager agent (waiting.js)
 const WAIT_LIMIT = "taskboard.waitLimit"; // shared: minutes a worker may hold a Waiting task before the nudge
 const FILTER = "taskboard.storyFilter"; // shared: [story card id | "none"] the columns show only these stories; [] = all
@@ -245,6 +246,7 @@ export default class Taskboard extends View {
 
   // strip only, after every board read (task files changed, or the safety read): each agent's pane is named after
   // the task it holds and gets its old name back when it holds none, so claim, hand-in and release all follow.
+  // Its tab is called "<address> · TASK-n" (or "· <role>" without a task), unless named by hand (TASK-123).
   // Runs with Manager off too.
   nameAgents() {
     try {
@@ -253,6 +255,11 @@ export default class Taskboard extends View {
       const { renames, records } = planNames(this.tasks, agents(), panes(), before, holding);
       for (const r of renames) run("pane.rename", { pane: r.pane, name: r.name });
       if (JSON.stringify(records) !== JSON.stringify(before)) setShared(NAMES, records);
+      const tabsBefore = shared(TAB_NAMES) ?? {};
+      const list = agentList(this.cfg, this.tasks).map((a) => ({ address: a.address, tab: a.tabId, role: a.role, holds: a.holds }));
+      const tabs = planTabNames(list, spaces().flatMap((s) => s.tabs ?? []), tabsBefore);
+      for (const r of tabs.renames) run("tab.rename", { id: r.tab, name: r.name });
+      if (JSON.stringify(tabs.records) !== JSON.stringify(tabsBefore)) setShared(TAB_NAMES, tabs.records);
     } catch (e) {
       this.say(`naming agents: ${e.message ?? e}`, true);
     }
@@ -585,7 +592,7 @@ export default class Taskboard extends View {
       .on_click((_e, cx) => this.setRole(cx, a, list))
       .child(dot(color))
       .child(mono(11, C.text, a.address))
-      .child(mono(11, C.muted, a.tab ?? ""))
+      .child(mono(11, C.muted, a.tabIndex != null ? String(a.tabIndex) : ""))
       .child(mono(10, isMgr ? C.mgr : isRev ? C.rev : a.holds ? C.working : a.role === "pool" ? C.accent : C.dim, tag))
       .when(!isMgr, (el) => el.children(this.runTags(a)));
   }
