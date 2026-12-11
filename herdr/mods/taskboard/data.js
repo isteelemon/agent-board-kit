@@ -312,12 +312,6 @@ export const reviewerFree = (list) => { const r = reviewer(list); return r && re
 export const available = (list, cooling) =>
   list.filter((a) => a.role === "pool" && resting(a) && !a.holds && !(cooling[a.address] > Date.now()));
 
-// off -> pool -> reviewer -> manager -> off; one reviewer and one manager at a time
-export async function cycleRole(a, list) {
-  const next = a.role === null ? "yes" : a.role === "pool" ? "reviewer" : a.role === "reviewer" ? "manager" : "";
-  return assignRole(a.address, next, list);
-}
-
 // role "yes" | "reviewer" | "manager" | "" on an agent; a reviewer or manager first leaves the previous holder (previousHolders)
 export async function assignRole(address, role, list) {
   for (const m of previousHolders(list, role, address)) await hc(["label", m.address, `${ROLE_LABEL}=`]);

@@ -25,10 +25,9 @@ export const agentModel = (labels) => pick(labels?.[MODEL_LABEL], MODELS);
 export const agentEffort = (labels) => pick(labels?.[EFFORT_LABEL], EFFORTS);
 export const agentModelNow = (labels) => pick(labels?.[MODEL_NOW_LABEL], MODELS);
 
-// a chip click: model (unset = Sonnet) -> opus -> haiku -> unset; effort unset -> low -> medium -> high -> unset.
-// "" clears the label.
-export const nextModel = (cur) => (cur === "opus" ? "haiku" : cur === "haiku" ? "" : "opus");
-export const nextEffort = (cur) => (cur === "low" ? "medium" : cur === "medium" ? "high" : cur === "high" ? "" : "low");
+// the chip menu's model and effort rows; the menu clears a label with "" (Sonnet / Claude's default effort).
+// The reviewer's model is fixed (REVIEWER_MODEL): its menu offers no model choice.
+export const modelChoices = (role) => (role === "reviewer" ? [] : MODELS);
 
 // a ticket's override labels -> { model, effort } (null where the ticket sets none)
 export function taskOverride(task) {

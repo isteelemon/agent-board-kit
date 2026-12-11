@@ -1,7 +1,7 @@
 // Tests the start line the board types into an agent's shell (herdr/mods/taskboard/models.js, TASK-75).
 // Run: node tests/models.test.mjs   (no Node on PATH: ELECTRON_RUN_AS_NODE=1 "<VS Code>/Code.exe" tests/models.test.mjs)
 import assert from "node:assert/strict";
-import { reviewerRun, runFor, startLine, typedKeys, typable } from "../herdr/mods/taskboard/models.js";
+import { reviewerRun, runFor, startLine, typedKeys, typable, modelChoices } from "../herdr/mods/taskboard/models.js";
 
 // the keys hc keys accepts (checked against a live shell on 2026-12-10); everything typed must be one of these
 const KEYS = new Set([..."abcdefghijklmnopqrstuvwxyz0123456789./-'\\=,[]", "space", "enter",
@@ -32,5 +32,9 @@ assert.deepEqual(reviewerRun(T("model-sonnet", "effort-high"), { model: "haiku",
 assert.deepEqual(reviewerRun(T(), { model: "haiku", effort: "medium" }), { model: "opus", effort: "medium" });
 assert.equal(runFor(T("model-haiku"), {}).model, "haiku"); // a pool hand-out is unchanged
 assert.equal(startLine(reviewerRun(T("model-haiku"), {})), "claude --model opus");
+
+// chip menu (TASK-125): the reviewer's model is fixed, so its menu offers no model choice
+assert.deepEqual(modelChoices("reviewer"), []);
+assert.deepEqual(modelChoices("pool"), ["sonnet", "opus", "haiku"]);
 
 console.log("ok");

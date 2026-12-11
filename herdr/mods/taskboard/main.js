@@ -12,8 +12,8 @@
 //                in parallel with the reviewer's round (only with Agent_Comms on),
 //              - moves a task the reviewer left in Agent Review to Waiting, so nothing hangs silently.
 //            Handing out and watching cost no tokens: only reviews and messages wake an agent.
-//   "board"  the agents (+ Agent opens a form: folder, role, model, effort; it starts Claude in a new tab, TASK-124; click: off -> pool -> reviewer -> manager -> off; on a worker's or the reviewer's chip the
-//            model and effort tags cycle its default, models.js) and eight columns, To Be Refined .. Done. Cards
+//   "board"  the agents (+ Agent opens a form: folder, role, model, effort; it starts Claude in a new tab, TASK-124; a click on a chip opens a menu: role, model, effort, TASK-125; on a worker's or the reviewer's chip the
+//            model and effort tags show its default, models.js) and eight columns, To Be Refined .. Done. Cards
 //            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (Obsidian, only with a
 //            vault), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
 //            left stripe in the story colour; a chip row above the columns filters them by story (taskboard.storyFilter).
@@ -25,20 +25,20 @@
 // User values (paths, owner name, status names, vault, Agent_Comms) come from local.json (data.js loadConfig).
 // Without it both parts show "not configured" and run nothing.
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
 import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking } from "herdr";
 import { planNames, planTabNames } from "./names.js";
 import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedText } from "./waiting.js";
 import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey, waitingCount } from "./stories.js";
-import { reviewerRun, REVIEWER_MODEL, runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
+import { reviewerRun, REVIEWER_MODEL, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { ROLES, EFFORT_CHOICES, folderChoices, newForm, formProblem, effectiveModel, cleanFolder } from "./newagent.js";
 import { MODELS } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
-  assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
+  assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, assignRole,
   sendFresh, sendRun, send, nudgePrompt, launchAgent, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
 } from "./data.js";
 
@@ -117,6 +117,7 @@ export default class Taskboard extends View {
     this.themes = []; // themes.json (themes.js): section order, titles, colours
     this.problem = null;
     this.note = null; // {text, bad, at}: the last action's outcome
+    this.menu = null; // address of the agent whose chip menu is open
     this.busy = {}; // task id or agent -> true while an action runs
     this.cooling = {}; // worker -> ms until it may get another task
     this.when = null;
@@ -486,11 +487,13 @@ export default class Taskboard extends View {
         .child(this.btn("tb-form-cancel", "Cancel", "plain", (cx) => { this.form = null; cx.notify(); })));
   }
 
-  setRole(cx, a, list) {
+  // the chip menu's role rows (data.js assignRole clears reviewer/manager from the agent that had it)
+  chooseRole(cx, a, role, list) {
+    this.menu = null;
     if (this.busy[a.address]) return;
     this.busy[a.address] = true;
     cx.spawn(async (cx) => {
-      const r = await cycleRole(a, list);
+      const r = await assignRole(a.address, role, list);
       if (r.code !== 0) this.say(`hc label ${a.address}: ${(r.stderr || r.stdout).trim()}`, true);
       delete this.busy[a.address];
       cx.notify();
@@ -498,9 +501,10 @@ export default class Taskboard extends View {
     cx.notify();
   }
 
-  // a click on an agent's model or effort tag: the next value of that label (models.js nextModel / nextEffort).
+  // a model or effort row in the chip menu: sets that label ("" clears it).
   // Takes effect at the agent's next hand-out or review round, when the board restarts its Claude.
   setRun(cx, a, key, value) {
+    this.menu = null;
     if (this.busy[a.address]) return;
     this.busy[a.address] = true;
     cx.spawn(async (cx) => {
@@ -644,31 +648,52 @@ export default class Taskboard extends View {
     const isMgr = a.role === "manager";
     const isRev = a.role === "reviewer";
     const tag = isMgr ? "manager" : isRev ? "reviewer" : a.holds ?? (a.role === "pool" ? "pool" : "+ role");
-    return h_flex().id(`ag-${a.address}`).flex_none().gap(6).px(8).py(3).rounded(6).items_center().cursor_pointer()
+    const chip = h_flex().id(`ag-${a.address}`).flex_none().gap(6).px(8).py(3).rounded(6).items_center().cursor_pointer()
       .border(1).border_color(isMgr ? C.mgr : isRev ? C.rev : a.role === "pool" ? C.accent : C.line)
       .bg(isMgr ? C.mgrBg : isRev ? C.revBg : a.role === "pool" ? "#2a2214" : "#00000000")
       .hover((st) => st.bg(C.hover)).when(!!this.busy[a.address], (el) => el.opacity(0.5))
-      .on_click((_e, cx) => this.setRole(cx, a, list))
       .child(dot(color))
       .child(mono(11, C.text, a.address))
       .child(mono(11, C.muted, a.tabIndex != null ? String(a.tabIndex) : ""))
       .child(mono(10, isMgr ? C.mgr : isRev ? C.rev : a.holds ? C.working : a.role === "pool" ? C.accent : C.dim, tag))
       .when(!isMgr, (el) => el.children(this.runTags(a)));
+    return Popover.new(`agm-${a.address}`).open(this.menu === a.address).anchor("top_left")
+      .on_open_change((open, cx) => { this.menu = open ? a.address : (this.menu === a.address ? null : this.menu); cx.notify(); })
+      .trigger(chip).content(this.chipMenu(a, list));
+  }
+
+  // one menu per chip (TASK-125): role, model and effort, the current value marked. Choosing Reviewer or Manager takes
+  // the role from the agent that had it; the reviewer's model is fixed, so its menu shows it without a choice.
+  chipMenu(a, list) {
+    const row = (id, text, on, color, go) => h_flex().id(`${id}-${a.address}`).gap(6).px(8).py(2).items_center().cursor_pointer()
+      .hover((st) => st.bg(C.hover)).on_click((_e, cx) => go(cx))
+      .child(mono(11, on ? color : C.dim, on ? "●" : "○")).child(mono(11, on ? C.text : C.soft, text));
+    const head = (text) => div().px(8).pt(4).font_family(MONO).text_size(10).text_color(C.muted).child(text);
+    const cur = a.role === "manager" ? "manager" : a.role === "reviewer" ? "reviewer" : a.role === "pool" ? "yes" : "";
+    const el = v_flex().py(4).min_w(150).rounded(6).border(1).border_color(C.line).bg(C.card)
+      .child(head("role"))
+      .children(ROLES.map(([v, l]) => row("mr-" + (v || "off"), l, cur === v, C.accent, (cx) => this.chooseRole(cx, a, v, list))));
+    if (cur === "manager") return el;
+    const models = modelChoices(a.role);
+    el.child(head("model"));
+    if (!models.length) el.child(row("mm-fixed", `${REVIEWER_MODEL} (fixed)`, true, MODEL_COLOR[REVIEWER_MODEL], () => {}));
+    else el.children(models.map((m) => row("mm-" + m, m === DEFAULT_MODEL ? `${m} (default)` : m, (a.model ?? DEFAULT_MODEL) === m, MODEL_COLOR[m],
+      (cx) => this.setRun(cx, a, MODEL_LABEL, m === DEFAULT_MODEL ? "" : m))));
+    return el.child(head("effort"))
+      .children(EFFORT_CHOICES.map((e) => row("me-" + e, e, (a.effort ?? "default") === e, C.soft, (cx) => this.setRun(cx, a, EFFORT_LABEL, e === "default" ? "" : e))));
   }
 
   // the model and effort tags on an agent's chip: its default (labels model= / effort=, dim when not set) and, when
-  // the board last started it on another model (label model_now), that one. A click cycles the tag.
+  // the board last started it on another model (label model_now), that one. Shown only; the chip's menu changes them.
   runTags(a) {
     const fixed = a.role === "reviewer"; // the reviewer always runs on Opus; its chip tag is not a setting
     const model = fixed ? REVIEWER_MODEL : a.model ?? DEFAULT_MODEL;
-    const tag = (id, text, color, bg, set, onClick) => div().id(id).flex_none().px(5).rounded(3).bg(set ? bg : "#00000000")
+    const tag = (id, text, color, bg, set) => div().id(id).flex_none().px(5).rounded(3).bg(set ? bg : "#00000000")
       .border(1).border_color(set ? color : C.line).font_family(MONO).text_size(10).text_color(set ? color : C.dim)
-      .cursor_pointer().hover((st) => st.opacity(0.8))
-      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(text);
     const tags = [
-      tag(`am-${a.address}`, model, MODEL_COLOR[model], MODEL_BG[model], fixed || !!a.model, (cx) => { if (!fixed) this.setRun(cx, a, MODEL_LABEL, nextModel(a.model)); }),
-      tag(`ae-${a.address}`, a.effort ?? "effort", C.soft, C.raised, !!a.effort, (cx) => this.setRun(cx, a, EFFORT_LABEL, nextEffort(a.effort))),
+      tag(`am-${a.address}`, model, MODEL_COLOR[model], MODEL_BG[model], fixed || !!a.model),
+      tag(`ae-${a.address}`, a.effort ?? "effort", C.soft, C.raised, !!a.effort),
     ];
     if (a.modelNow && a.modelNow !== model && !fixed) tags.push(mono(10, MODEL_COLOR[a.modelNow] ?? C.muted, `now ${a.modelNow}`));
     return tags;
