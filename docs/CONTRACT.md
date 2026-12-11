@@ -156,6 +156,13 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   without a pane (`hc run --bg --name board-web-view`), never with `--non-interactive` (that silently takes
   another port). The web view is for description and AC only; status moves and assignees stay with the
   taskboard and `claim.py`.
+- **Agent and tab names** (`names.js`, run by the strip after every board read, also with Manager off): an agent's
+  pane is named `TASK-n <title>` while it holds a task (TASK-19, shared key `taskboard.names`). Its tab is named
+  `<address> · TASK-n` while it holds a task, else `<address> · <role>` (pool, reviewer, manager) (TASK-123,
+  shared key `taskboard.tabNames` = `{tab id: name the board set}`). Only tabs with one pane and one agent, and only
+  while the tab is unnamed or still has the board's name: a name typed by hand wins until it is cleared. An agent
+  with no role and no task, or gone: the tab gets its number back. The agent chips show the tab number.
+  Test: `tests/names.test.mjs`.
 - **Story filter and colours** (taskboard, `stories.js`; spec: vault decision "Story filter and colours on the
   taskboard"). The columns view gets a chip row above the columns (only when story cards exist): `All`, one chip
   `▤ KEY` per story card (label `jira`) in its colour, and `No story (n)`. Chips are multi-select; `All` clears the
