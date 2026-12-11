@@ -111,6 +111,22 @@ function resultText(content) {
   return content.map((b) => (b.type === "text" ? b.text : b.type === "image" ? "[image]" : "")).filter(Boolean).join("\n");
 }
 
+// Answers view: per turn (a prompt and what follows up to the next prompt) only the prompt and the agent's
+// last text message. Thinking, tool calls, in-between text, commands and notes are dropped.
+export function answersOnly(items) {
+  const out = [];
+  let last = null;
+  for (const it of items) {
+    if (it.kind === "prompt") { out.push(it); last = null; }
+    else if (it.kind === "text") {
+      if (last) out.splice(out.indexOf(last), 1);
+      out.push(it);
+      last = it;
+    }
+  }
+  return out;
+}
+
 // ---- presentation helpers -------------------------------------------------
 
 const base = (p) => String(p || "").split(/[\\/]/).filter(Boolean).pop() || String(p || "");

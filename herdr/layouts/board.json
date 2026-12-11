@@ -52,70 +52,53 @@
           }
         },
         {
-          "id": "board-lower",
-          "type": "row",
-          "divider": {
-            "width": 4,
-            "color": "#12161d"
+          "id": "work",
+          "type": "block",
+          "content": {
+            "tab": "active",
+            "pane": {
+              "header": {
+                "content": {
+                  "mod": "pane"
+                },
+                "reveal": "always",
+                "height": 32,
+                "position": "top"
+              },
+              "background": "#10141b",
+              "border": {
+                "width": 1,
+                "color": "#2c3548"
+              },
+              "focus": {
+                "width": 2,
+                "color": "#e0a15a"
+              },
+              "radius": 10,
+              "gap": 10,
+              "lone": true
+            }
           },
           "size": {
             "weight": 1
           },
-          "children": [
-            {
-              "id": "work",
-              "type": "block",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "header": {
-                    "content": {
-                      "mod": "pane"
-                    },
-                    "reveal": "always",
-                    "height": 32,
-                    "position": "top"
-                  },
-                  "background": "#10141b",
-                  "border": {
-                    "width": 1,
-                    "color": "#2c3548"
-                  },
-                  "focus": {
-                    "width": 2,
-                    "color": "#e0a15a"
-                  },
-                  "radius": 10,
-                  "gap": 10,
-                  "lone": true
-                }
-              },
-              "size": {
-                "weight": 1
-              },
-              "background": "#0e131a",
-              "padding": [
-                0,
-                10
-              ]
-            },
-            {
-              "id": "manager-chat",
-              "type": "block",
-              "content": {
-                "mod": "transcript",
-                "props": {
-                  "follow": "manager"
-                }
-              },
-              "size": {
-                "px": 460
-              },
-              "min": 300,
-              "max": 900,
-              "resizable": true
-            }
+          "background": "#0e131a",
+          "padding": [
+            0,
+            10
           ]
+        },
+        {
+          "id": "answers",
+          "type": "block",
+          "content": {
+            "mod": "transcript"
+          },
+          "size": {
+            "weight": 0.6
+          },
+          "min": 120,
+          "resizable": true
         }
       ]
     }

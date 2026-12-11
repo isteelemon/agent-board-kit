@@ -3,8 +3,8 @@
 A personal task board for Claude Code agents. Tasks live in a Backlog.md board; worker agents take the tasks
 in the column *Ready for Agent*, a reviewer agent checks their work, and a manager agent is the owner's
 standing partner. A herdr window (layout `board`) shows it all: the task board (`ctrl-shift-j` flips between the
-status columns and the Stories view), the agents' terminals below it and the manager chat on the right
-(`ctrl-shift-y` shows or hides it). Two parts are optional and off unless you set them: an Obsidian vault (board
+status columns and the Stories view), the agents' terminals below it and the answers view (the open tab's agent,
+prompt and last answer per turn) at the bottom (`ctrl-shift-y` shows or hides it). Two parts are optional and off unless you set them: an Obsidian vault (board
 mirror and documentation check) and Agent_Comms (messages between the agents of different people through a
 shared folder).
 
@@ -137,7 +137,7 @@ changed and `BACKLOG_CWD`; delete those yourself if you are done with the kit. T
 - In a new terminal, `backlog task list --plain` works without a path, and
   `backlog task create "Smoke test" -s "Ready for Agent"` puts a card in the *Ready for Agent* column.
 - herdr-app shows the layout `board`; `ctrl-shift-j` flips the board between columns and Stories, `ctrl-shift-y`
-  shows or hides the manager chat.
+  shows or hides the answers view.
 - A new Claude Code session in a terminal labelled `pickup=manager` starts with the manager's rules.
 
 ## Watch out

@@ -1,19 +1,19 @@
-// Chat view of a board agent: the Claude Code session of the terminal labelled pickup=<role> rendered as a
-// chat (prompts, markdown answers, tool calls with results), with a message box that types into the agent's
-// terminal through `hc send`, Stop (esc), the permission dialog's options as buttons, and "Terminal".
+// Answers view (TASK-126): follows the agent in the open tab (herdr's `focused()`; the manager too when its
+// tab is open) and shows per turn only the prompt and the agent's last text message (parse.js answersOnly:
+// no thinking, tool calls or in-between text). Message box (`hc send`), Stop (esc) and the permission
+// dialog's options as buttons keep the old manager chat's job. A tab without an agent shows a placeholder.
 //
-// A layout block with props { follow: "<pickup role>" } (layouts/board.json: the manager chat on the right).
-// It moves along when the role moves to another terminal. Since TASK-113 there is no pane view of any agent
-// (the old ctrl-shift-m launcher) and no Answers switch: this is the manager chat only.
+// A layout block, no props needed (layouts/board.json: block `answers`, full width below the terminals,
+// ctrl-shift-y shows or hides it). Props { follow: "<pickup role>" } still pins it to a role instead.
 // Needs no local.json: it holds no user values (the role label is the board's, ~/.claude is Claude Code's).
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextareaState, Textarea, TextView } from "gpui-base";
 import { readFile } from "fs/promises";
-import { props, run, hc, home, readTextFile, checking, theme, panes, terminals, watchFolder } from "herdr";
+import { props, run, hc, home, readTextFile, checking, theme, panes, terminals, watchFolder, focused } from "herdr";
 import {
   newTranscript, feed, toolSummary, toolLabel, toolDetail, resultSummary,
-  todoMarkdown, readDialog,
+  todoMarkdown, readDialog, answersOnly,
 } from "./parse.js";
 
 const PAGE = 120;
@@ -47,15 +47,37 @@ const ROLES = {
 };
 
 // Address of the terminal labelled pickup=<role> (the board's roles), or null.
+const labelsOf = (x) => {
+  const l = x?.labels;
+  if (!l) return {};
+  if (Array.isArray(l)) return Object.fromEntries(l.map((s) => String(s).split("=")).map(([k, ...v]) => [k, v.join("=")]));
+  return l;
+};
+
+let lastTab = null; // the open tab as last seen on a terminal (the focus can rest on a mod pane)
+
+// The agent of the open tab: the focused terminal if it is an agent, else the first agent terminal of the tab.
+function activeAgent() {
+  const f = focused();
+  if (f && f.terminal) lastTab = f.tab;
+  else if (f && f.tab && !lastTab) lastTab = f.tab;
+  const tab = f && f.terminal ? f.tab : lastTab;
+  const isAgent = (a) => terminals().some((t) => (t.address ?? t.id) === a && t.status);
+  if (f && f.terminal && isAgent(f.terminal)) return f.terminal;
+  const inTab = panes().filter((p) => p.tab === tab && p.terminal && isAgent(p.terminal));
+  return inTab.length ? inTab[0].terminal : null;
+}
+
+// Address of the terminal to show: pinned role, or the open tab's agent.
 function followed(role) {
-  const labelsOf = (x) => {
-    const l = x?.labels;
-    if (!l) return {};
-    if (Array.isArray(l)) return Object.fromEntries(l.map((s) => String(s).split("=")).map(([k, ...v]) => [k, v.join("=")]));
-    return l;
-  };
+  if (!role || role === "active") return activeAgent();
   const t = terminals().find((x) => labelsOf(x).pickup === role);
   return t ? (t.address ?? t.id) : null;
+}
+
+function roleOf(terminal) {
+  const t = terminals().find((x) => (x.address ?? x.id) === terminal);
+  return ROLES[labelsOf(t).pickup] || null;
 }
 
 // Show `pane` alone in its tab: unzoom whatever is zoomed, zoom it.
@@ -73,11 +95,10 @@ function zoomTo(pane) {
 export default class Transcript extends View {
   init(arg, cx) {
     const given = props() || arg || {};
-    this.follow = given.follow || null;
+    this.follow = given.follow || "active";
     this.resolvedAt = 0;
     // `herdr-app check` renders the view against a sample session instead.
-    this.terminal = checking() ? "check" : this.follow ? followed(this.follow) : null;
-    if (!this.follow && !checking()) return; // no role to follow: render() says so
+    this.terminal = checking() ? "check" : followed(this.follow);
     this.tx = newTranscript();
     this.path = null;
     this.error = null;
@@ -94,12 +115,11 @@ export default class Transcript extends View {
     });
     if (checking()) {
       feed(this.tx, SAMPLE);
-      this.open = new Set(this.tx.items.map((i) => i.id)); // draw every detail
       this.dialog = readDialog("Do you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No");
       return;
     }
     this.tick(cx);
-    cx.timer.every(2000, (cx2) => this.tick(cx2));
+    cx.timer.every(1000, (cx2) => this.tick(cx2));
     cx.timer.every(10000, (cx2) => this.load(cx2)); // in case a watch event is missed
   }
 
@@ -210,7 +230,7 @@ export default class Transcript extends View {
   }
 
   shownCount() {
-    return Math.min(this.tx.items.length, this.limit);
+    return Math.min(answersOnly(this.tx.items).length, this.limit);
   }
 
   status() {
@@ -254,15 +274,15 @@ export default class Transcript extends View {
   render(cx) {
     if (!this.terminal) {
       const t = theme();
-      const why = this.follow ? `No ${this.follow} yet. Give an agent the ${this.follow} role on the board.`
-        : "No role to follow: the layout block needs props { follow: \"manager\" }.";
+      const why = this.follow === "active" ? "No agent in the open tab."
+        : `No ${this.follow} yet. Give an agent the ${this.follow} role on the board.`;
       return v_flex().id("tr-root").size_full().bg(t.background).text_color(t.foreground).text_size(13)
         .child(this.bar(t, null))
         .child(div().px(18).py(12).text_size(12).text_color(t.muted).child(why));
     }
     const t = theme();
     const status = this.status();
-    const items = this.tx.items;
+    const items = answersOnly(this.tx.items);
     const start = Math.max(0, items.length - this.limit);
     const shown = items.slice(start);
     return v_flex().id("tr-root").size_full().bg(t.background).text_color(t.foreground).text_size(13)
@@ -281,8 +301,8 @@ export default class Transcript extends View {
   bar(t, status) {
     const color = { working: t.working, blocked: t.blocked, done: t.done, idle: t.idle }[status] || t.dim;
     const label = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[status] || (status || "");
-    const who = this.follow ? `${this.follow[0].toUpperCase()}${this.follow.slice(1)}${this.terminal ? ` @${this.terminal}` : ""}` : "";
-    const role = ROLES[this.follow] || null;
+    const role = roleOf(this.terminal);
+    const who = this.terminal ? `Agent @${this.terminal}` : "Answers";
     return h_flex().h(30).flex_none().px(12).gap(8).items_center()
       .border_b(role ? 2 : 1).border_color(role ? role.edge : t.border).bg(role ? role.fill : t.chrome)
       .child(div().w(8).h(8).rounded(4).bg(color))

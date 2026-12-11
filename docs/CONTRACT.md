@@ -23,7 +23,7 @@ tests/                    repo only, not in the zip: tests against a throwaway b
 herdr/
   layouts/board.json
   mods/taskboard/         own mod: board view (columns and Stories) and strip
-  mods/transcript/        own mod: the manager chat (follows the terminal labelled pickup=manager)
+  mods/transcript/        own mod: the answers view (follows the agent in the open tab)
   keys.add.json           only the shortcuts the kit adds (section 7)
 
 board/
@@ -220,13 +220,16 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 - The kit follows herdr's sharing format: `layouts/<name>.json` + `mods/<name>/` + `RECIPE.md`
   (`~/.config/herdr-app/AGENTS.md`, section "Layouts and mods other people made").
 - Layout `board` (TASK-113, 2026-12-11), top to bottom: herdr's own `terminals-bar` (spaces, tabs, window
-  buttons; draggable), the taskboard strip, then the taskboard board part over a row of the agents' terminals
-  (the active tab, pane headers by herdr's own `pane` mod) and the manager chat (`transcript`, props
-  `{ follow: "manager" }`, block `manager-chat`, 460 px, 300 to 900). Kit mods used: `taskboard`, `transcript`;
+  buttons; draggable), the taskboard strip, then the taskboard board part over the agents' terminals
+  (the active tab, pane headers by herdr's own `pane` mod) and, full width at the bottom, the answers view
+  (`transcript`, block `answers`, no props: it follows the agent of the open tab via `focused()`, placeholder
+  when the tab has no agent; per turn only the prompt and the agent's last text message, no thinking, tool
+  calls or in-between text; message box, Stop and permission buttons act on the followed agent; props
+  `{ follow: "<pickup role>" }` would pin it to a role instead). Kit mods used: `taskboard`, `transcript`;
   the other two are herdr's built-ins. The board block is always shown: there is no stack and no office.
 - `keys.add.json` holds only the two added shortcuts, in herdr's `keys.json` shape (`"global"` section):
   `ctrl-shift-j` → `taskboard.toggle` (status columns ↔ Stories view), `ctrl-shift-y` →
-  `layout.toggle:manager-chat`. A key the user already binds to something else is not replaced: install.py
+  `layout.toggle:answers`. A key the user already binds to something else is not replaced: install.py
   reports it and asks for `--replace-key <key>`. A kit shortcut dropped from `keys.add.json` is removed on the
   next `--apply` while it still holds the kit's action (the user's own binding from before `--replace-key` comes
   back).

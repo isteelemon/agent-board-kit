@@ -3,7 +3,7 @@
 A kit that sets up a personal agent board for Claude Code: a Backlog.md task board that worker agents pick
 tasks from, a reviewer agent that checks finished work, and a manager agent that is the owner's standing
 partner, all shown in a herdr window (layout `board`: the task board with its Stories view, the agents'
-terminals and the manager chat). It comes as one folder that can be zipped and passed on; an
+terminals and the answers view of the open tab's agent). It comes as one folder that can be zipped and passed on; an
 installer adapts it to the person who installs it. Two parts are optional and off by default: Agent_Comms
 (messages between agents of different people through a shared folder) and the Obsidian vault (board mirror
 and documentation check).
