@@ -13,7 +13,7 @@
 //              - moves a task the reviewer left in Agent Review to Waiting, so nothing hangs silently.
 //            Handing out and watching cost no tokens: only reviews and messages wake an agent.
 //   "board"  the agents (click: off -> pool -> reviewer -> manager -> off; on a worker's or the reviewer's chip the
-//            model and effort tags cycle its default, models.js) and seven columns, To Do .. Done. Cards
+//            model and effort tags cycle its default, models.js) and eight columns, To Be Refined .. Done. Cards
 //            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (Obsidian, only with a
 //            vault), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
 //            left stripe in the story colour; a chip row above the columns filters them by story (taskboard.storyFilter).
@@ -51,7 +51,7 @@ const MODEL_COLOR = { opus: "#c99cf5", sonnet: "#7fc4f0", haiku: "#7fdca8" };
 const MODEL_BG = { opus: "#2b2040", sonnet: "#18283a", haiku: "#17291f" };
 const STATUS_COLOR = { working: C.working, blocked: C.blocked, done: C.done, idle: C.idle };
 const COL_COLOR = {
-  todo: C.muted, ready: C.accent, in_progress: C.working, agent_review: C.rev, owner_review: C.blocked,
+  refine: C.story, todo: C.muted, ready: C.accent, in_progress: C.working, agent_review: C.rev, owner_review: C.blocked,
   waiting: C.blocked, done: C.done,
 };
 const PRIO_COLOR = { high: C.red, medium: C.accent, low: C.dim };
@@ -229,7 +229,7 @@ export default class Taskboard extends View {
 
   count(key) { return this.ok ? this.tasks.filter((t) => isIn(this.cfg, t, key)).length : 0; }
 
-  // Waiting, minus story cards: they stay in Waiting by design (import_jira_csv.py) and never need the owner (TASK-49)
+  // Waiting, minus story cards: they never need the owner (TASK-49; new ones are imported to To Be Refined, TASK-116)
   waiting() { return this.ok ? waitingCount(this.tasks, this.cfg.statuses.waiting) : 0; }
 
   share() {
@@ -657,6 +657,7 @@ export default class Taskboard extends View {
     const note = reviewNote(cfg, t.id);
     const actions = [];
     if (busy) actions.push(mono(11, C.muted, "…"));
+    else if (is("refine")) actions.push(this.btn(`tdr-${t.id}`, `→ ${S.todo}`, "plain", (cx) => this.edit(cx, t, "todo")));
     else if (is("todo")) actions.push(this.btn(`rd-${t.id}`, `→ ${S.ready}`, "plain", (cx) => this.edit(cx, t, "ready", clearMarks(t))));
     else if (is("ready")) {
       actions.push(this.btn(`ho-${t.id}`, "Hand out", "go", (cx) => cx.spawn(async (cx) => { await this.handOut(cx, t.id); }), !isFree(cfg, t, this.tasks)));

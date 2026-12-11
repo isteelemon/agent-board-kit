@@ -75,7 +75,7 @@ Hand your agent this section, or say "install the agent board kit in <folder> fo
 
 - herdr: copies the layout and the two mods (`taskboard`, `transcript`) to `~/.config/herdr-app/`, writes each mod's `local.json` from
   your config, adds the two shortcuts to `keys.json`, then runs `herdr-app check` on each mod.
-- Board: creates the board with `backlog init` and the seven statuses if the board folder has none (an
+- Board: creates the board with `backlog init` and the eight statuses if the board folder has none (an
   existing board keeps its `config.yml`; missing statuses are reported), copies the tools to `<board>/tools/`
   and renders the role files to `<board>/manager/`. Sets `BACKLOG_CWD` to the board if it is unset.
 - Claude Code: copies the hooks to `~/.claude/hooks/`, adds the hook

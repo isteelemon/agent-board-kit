@@ -41,8 +41,9 @@ ALLOW_ON_BATTERY = ("$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries 
 COMMS_HOOK = "agent-comms-check.sh"
 COMMS_TEMPLATE = "COMMS.md.tmpl"
 
-STATUS_KEYS = ["todo", "ready", "in_progress", "agent_review", "owner_review", "waiting", "done"]
+STATUS_KEYS = ["refine", "todo", "ready", "in_progress", "agent_review", "owner_review", "waiting", "done"]
 STATUS_DEFAULTS = {
+    "refine": "To Be Refined",
     "todo": "To Do",
     "ready": "Ready for Agent",
     "in_progress": "In Progress",
@@ -522,6 +523,18 @@ def read_statuses(config_yml: str) -> list[str]:
     return []
 
 
+def merge_statuses(have: list[str], want: list[str]) -> list[str]:
+    """The board's statuses plus the kit's missing ones, each put before the next kit status the board has (else
+    last). The board's own order and extra statuses stay as they are (TASK-116: To Be Refined left of To Do)."""
+    out = list(have)
+    for i, s in enumerate(want):
+        if s in out:
+            continue
+        after = next((out.index(n) for n in want[i + 1:] if n in out), len(out))
+        out.insert(after, s)
+    return out
+
+
 def plan_board(plan: Plan, values: dict, flags: dict) -> None:
     board = Path(plan.cfg["board_dir"])
     yml = board / "backlog" / "config.yml"
@@ -529,10 +542,20 @@ def plan_board(plan: Plan, values: dict, flags: dict) -> None:
     if yml.is_file():
         have = read_statuses(yml.read_text(encoding="utf-8-sig"))
         missing = [s for s in want if s not in have]
-        if missing:
-            plan.warn("keep", yml, "existing board; statuses missing from config.yml: " + ", ".join(missing))
-        else:
+        if not missing:
             plan.say("keep", yml, "existing board, all statuses present")
+            return
+        raw = yml.read_bytes()
+        text = raw.decode("utf-8-sig")
+        if not re.search(r"^statuses:\s*\[[^\]\n]*\]\s*$", text, re.M):
+            plan.warn("keep", yml, "existing board; statuses missing from config.yml (add them by hand): " + ", ".join(missing))
+            return
+        merged = merge_statuses(have, want)
+        line = "statuses: [" + ", ".join(json.dumps(s) for s in merged) + "]"
+        new = re.sub(r"^statuses:.*$", lambda _: line, text, count=1, flags=re.M)
+        data = (b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b"") + new.encode("utf-8")
+        plan.say("merge", yml, "existing board, statuses added: " + ", ".join(missing))
+        plan.steps.append(lambda: yml.write_bytes(data))
         return
     exe = plan.cfg["backlog_exe"]
     if not (Path(exe).is_file() or shutil.which(exe)):

@@ -13,7 +13,7 @@
 //
 // Every user value comes from local.json beside main.js (written by install.py: the whole ~/.agent-board config,
 // see docs/CONTRACT.md). Without it, or without a required key, the board shows "not configured". Status names
-// come from `statuses` and are only ever used through their keys (todo, ready, in_progress, agent_review,
+// come from `statuses` and are only ever used through their keys (refine, todo, ready, in_progress, agent_review,
 // owner_review, waiting, done).
 import { exec, hc, readTextFile, appHome, home, terminals, agents } from "herdr";
 import { parseThemes } from "./themes.js";
@@ -26,7 +26,7 @@ export const ROLE_LABEL = "pickup"; // "yes" = pool worker, "reviewer" = the rev
 export const DONE_SHOWN = 12; // newest Done cards shown
 const PRIO = { high: 0, medium: 1, low: 2 };
 const REQUIRED = ["owner_name", "board_dir", "backlog_exe"];
-export const STATUS_KEYS = ["todo", "ready", "in_progress", "agent_review", "owner_review", "waiting", "done"];
+export const STATUS_KEYS = ["refine", "todo", "ready", "in_progress", "agent_review", "owner_review", "waiting", "done"];
 
 export const localJson = () => `${appHome().replace(/\\/g, "/")}/mods/${MOD}/local.json`;
 
@@ -53,7 +53,7 @@ export function configFrom(cfg, path = "local.json") {
   const owner = cfg.owner_name.trim();
   const given = cfg.statuses && typeof cfg.statuses === "object" ? cfg.statuses : {};
   const defaults = {
-    todo: "To Do", ready: "Ready for Agent", in_progress: "In Progress", agent_review: "Agent Review",
+    refine: "To Be Refined", todo: "To Do", ready: "Ready for Agent", in_progress: "In Progress", agent_review: "Agent Review",
     owner_review: `${owner} Review`, waiting: "Waiting", done: "Done",
   };
   const statuses = Object.fromEntries(STATUS_KEYS.map((k) => [k, typeof given[k] === "string" && given[k].trim() ? given[k].trim() : defaults[k]]));
@@ -76,7 +76,7 @@ export function configFrom(cfg, path = "local.json") {
   };
 }
 
-// the seven columns in board order: [key, status name, column label]
+// the eight columns in board order: [key, status name, column label]
 export const columns = (cfg) => STATUS_KEYS.map((k) => [k, cfg.statuses[k], k === "owner_review" ? "YOUR REVIEW" : cfg.statuses[k].toUpperCase()]);
 
 const lastLine = (s) => (s ?? "").split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? "";

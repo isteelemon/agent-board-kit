@@ -18,6 +18,7 @@
   "hc_exe": null,
   "deny_words_file": "~/.agent-board/deny-words.txt",
   "statuses": {
+    "refine": "To Be Refined",
     "todo": "To Do",
     "ready": "Ready for Agent",
     "in_progress": "In Progress",

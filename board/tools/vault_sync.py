@@ -51,7 +51,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import theme_rule  # noqa: E402 - needs sys.path set first (see module docstring)
 
-DEFAULT_STATUSES = {"todo": "To Do", "ready": "Ready for Agent", "in_progress": "In Progress",
+DEFAULT_STATUSES = {"refine": "To Be Refined", "todo": "To Do", "ready": "Ready for Agent", "in_progress": "In Progress",
                     "agent_review": "Agent Review", "owner_review": None, "waiting": "Waiting", "done": "Done"}
 
 
