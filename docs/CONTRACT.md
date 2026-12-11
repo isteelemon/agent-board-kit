@@ -98,6 +98,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `browser_port` | integer | port of the Backlog.md web view (`backlog browser`) that the taskboard's Details button opens (`http://127.0.0.1:<port>/board/<TASK-n>`) and starts when the port doesn't answer; a value that is not a port number (1-65535) makes Details report it and start nothing | default `6420` |
 | `usage_clock` | boolean | the office's session-limit wall clock and its data path (section 14); `false` = board agents start without `--settings`, `install.py` writes no usage settings | default `true` |
 | `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
+| `waiting_limit_minutes` | integer | minutes a task may sit in Waiting under a worker before the taskboard nudges it to park (section 15); the strip's input field overrides it | default `5` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 
@@ -401,3 +402,22 @@ The data is Claude Code's statusLine `rate_limits`, which a Team login gets afte
   - **No fresh data** (`written_at` older than 120 s, i.e. no board agent running): everything greys out and the
     sign's label reads "as of HH:MM" (the write time). A window whose `resets_at` has passed shows "–".
   - No data at all: the pane says that board agents write it while they run.
+
+## 15. Waiting limit (park)
+
+Decided by the owner on 2026-12-11. A worker waiting on the owner must not idle while Ready for Agent has free work.
+
+- **Waiting clock:** the taskboard records the moment it first sees a task held in Waiting (a non-manager
+  assignee) in the shared key `taskboard.waiting` = `{task: {agent, since, nudged?}}`. Backlog.md has no "entered
+  Waiting" time, so the board keeps it. The entry is dropped when the task leaves Waiting or loses its assignee; a
+  new Waiting episode starts a new clock. The clock and the card marker run with Manager off too.
+- **Limit:** minutes, in the input field on the taskboard strip, stored in the shared key `taskboard.waitLimit`.
+  Default from the config key `waiting_limit_minutes` (section 3, default 5); a typed value wins.
+- **Nudge:** with Manager on, once the limit is passed and the agent is resting (not `working`/`blocked`), the strip
+  sends it one prompt (`hc send`) per Waiting episode: write a hand-over summary into the notes, then park. An
+  agent stuck in an open dialog (`blocked`) is not nudged. A failed send is retried on the next tick.
+- **`claim.py --park TASK-n`:** under the board lock, only for a Waiting task the caller holds. The task stays in
+  Waiting, the assignee is cleared, the notes get `Parked by @<agent> on <time>`. The agent then holds nothing, so
+  the normal hand-out gives it the next free task.
+- **Afterwards:** the owner answers in the notes and moves the task to Ready for Agent; any agent picks it up,
+  reads the parked summary and the answer, and continues in the recorded worktree/branch.
