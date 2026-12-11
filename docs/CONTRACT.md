@@ -44,7 +44,6 @@ board/
 claude/
   hooks/board-role-rules.sh
   hooks/agent-comms-check.sh
-  agents/secretary.md.tmpl
   CLAUDE.board.md.tmpl    the board section for ~/.claude/CLAUDE.md
   settings.hooks.json     hook entries to merge into ~/.claude/settings.json
 ```
@@ -63,7 +62,6 @@ The three role files sit in `templates/manager/` because they are installed to `
 | `board/templates/config.yml.tmpl` | `<board_dir>/backlog/config.yml` |
 | `board/templates/manager/*.md.tmpl` | `<board_dir>/manager/*.md` (`COMMS.md` only with Agent_Comms on) |
 | `claude/hooks/*.sh` | `~/.claude/hooks/` (`agent-comms-check.sh` only with Agent_Comms on) |
-| `claude/agents/secretary.md.tmpl` | `~/.claude/agents/secretary.md` |
 | `claude/CLAUDE.board.md.tmpl` | appended to `~/.claude/CLAUDE.md` between markers (section 9) |
 | `claude/settings.hooks.json` | hook entries merged into `~/.claude/settings.json` |
 | user answers | `~/.agent-board/config.json` |

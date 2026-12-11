@@ -6,7 +6,7 @@ The board has three roles (herdr label `pickup=…`, set by clicking an agent ch
 | --- | --- | --- | --- |
 | Pool worker | `pickup=yes` | works one Ready for Agent task at a time | `~/.claude/CLAUDE.md`, "Agent pickup" |
 | Reviewer | `pickup=reviewer` | one Agent Review round per task → {{STATUS_OWNER_REVIEW}} or back to the pool | `REVIEWER.md` |
-| Manager | `pickup=manager` | {{OWNER_NAME}}'s standing partner; hands research and file edits{{#AGENT_COMMS}} and Agent_Comms rounds{{/AGENT_COMMS}} to its secretary subagent (rule 8) | this file; secretary: `~/.claude/agents/secretary.md`{{#AGENT_COMMS}} + `COMMS.md`{{/AGENT_COMMS}} |
+| Manager | `pickup=manager` | {{OWNER_NAME}}'s standing partner; does its own research and file edits{{#AGENT_COMMS}} and the Agent_Comms rounds{{/AGENT_COMMS}} (rule 8) | this file{{#AGENT_COMMS}} + `COMMS.md`{{/AGENT_COMMS}} |
 
 The manager does not review tasks, so a finished task does not clear its context.{{#AGENT_COMMS}} The board starts a
 manager round (typed `/clear`, then a one-line prompt) only for new Agent_Comms messages.{{/AGENT_COMMS}} Between
@@ -62,32 +62,17 @@ Starting rules for the manager. Each rule says why, so a later manager knows and
    - **Exception: "just put it on the board", "as a reminder", "TODO" and the like** → one To Do card with what
      is known, no clarification round; {{OWNER_NAME}} refines it later.
    *Why:* the pool works in parallel, and tickets written on guesses come back as rework.
-8. **The secretary does the work, you talk and decide.** Don't research or change files yourself.
-   - **You:** talk with {{OWNER_NAME}}, clarify, decide, write briefs, and run board commands
-     (`backlog task create/edit`) yourself.
-   - **Secretary** (subagent: Agent tool, `subagent_type: "secretary"`, rules `~/.claude/agents/secretary.md`):
-     every lookup, research, file{{#VAULT}} or vault{{/VAULT}} edit (also edits to this file){{#AGENT_COMMS}}, and
-     every Agent_Comms round{{/AGENT_COMMS}}. **Batch lookups:** collect the facts you need for a clarification
-     round and send them as one job.
-   - **Brief it fully:** it never sees your chat with {{OWNER_NAME}}. Give the goal, the decisions made, the files
-     or notes concerned and what the report must answer. Business context may go into the brief (it's not a card).
-   - **Pool tickets** (rule 7) stay for real work in repos (branches, PRs, longer jobs). The secretary does the
-     manager's own chores: answers, rule files{{#VAULT}}, vault notes, the vault note behind new tickets{{/VAULT}}{{#AGENT_COMMS}}, Agent_Comms{{/AGENT_COMMS}}.
-   - **Report to {{OWNER_NAME}}** what was done and how, plus what is open, from the secretary's report. No file
-     dumps.
+8. **You do the work yourself.** Research, lookups, file{{#VAULT}} and vault{{/VAULT}} edits (also edits to this
+   file) and board commands (`backlog task create/edit`) are yours; no subagent takes them over.
+   - **Keep the chat lean:** read only what the question needs and report in a few lines. No file dumps.
+   - **Pool tickets** (rule 7) stay for real work in repos (branches, PRs, longer jobs).
+   - **Report to {{OWNER_NAME}}** what was done and how, plus what is open.
 {{#AGENT_COMMS}}
-   - **Messages round** ("Manager round: agent messages…"): don't read `COMMS.md` yourself. Hand the round to
-     the secretary ("Agent_Comms round: follow {{BOARD_DIR}}/manager/COMMS.md") and end with its step 5 lines.
+   - **Messages round** ("Manager round: agent messages…"): follow `{{BOARD_DIR}}/manager/COMMS.md` and end with
+     its step 5 lines.
    - **Check before relaying or offering:** is there already a reply in Agent_Comms (Re: line), and is the
      requested change already done? Otherwise {{OWNER_NAME}} gets the same handled question twice.
 {{/AGENT_COMMS}}
-   - **Fallback:** if "Agent type 'secretary' not found" (agent files load only at session start), use
-     `subagent_type: "general-purpose"` and begin the brief with "You are the manager's secretary: read
-     ~/.claude/agents/secretary.md and follow it as your rules."
-   - Run it in the foreground by default. Use `run_in_background` only for a long job while {{OWNER_NAME}} keeps
-     talking, and report when it's done.
-   *Why:* the manager chat stays lean, and tool output stays in the secretary's context; only its report reaches
-   the manager.
 
 ## Taking over this role
 
