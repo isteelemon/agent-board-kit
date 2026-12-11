@@ -18,6 +18,7 @@
 import { exec, hc, readTextFile, appHome, home, terminals, agents } from "herdr";
 import { parseThemes } from "./themes.js";
 import { doneShown } from "./themefilter.js";
+import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
 import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, typable, settingsArg, MODEL_NOW_LABEL } from "./models.js";
 
 export const MOD = "taskboard"; // this mod's folder name under mods/ (rename here too if the folder is renamed)
@@ -72,6 +73,7 @@ export function configFrom(cfg, path = "local.json") {
     usageSettings: cfg.usage_clock === false ? null : `${dir(cfg.board_dir)}/usage/settings.json`,
     doneShown: doneShown(cfg.done_shown), // Done column: newest cards listed while it is collapsed
     browserPortBad: cfg.browser_port != null && port(cfg.browser_port) === null ? String(cfg.browser_port) : null,
+    waitingLimit: parseLimit(cfg.waiting_limit_minutes) ?? DEFAULT_LIMIT_MIN, // minutes a worker may hold a Waiting task before the nudge (waiting.js)
     statuses,
   };
 }
@@ -125,6 +127,8 @@ export const workerPrompt = (id, agent, cfg) =>
 
 export const reviewerPrompt = (id, worker, cfg) =>
   `Review round: review ${id}${worker ? ` (worked by @${worker})` : ""}. Read ${cfg.board}/manager/REVIEWER.md and follow it.`;
+
+export { nudgePrompt } from "./waiting.js";
 
 export const commsPrompt = (n, cfg) =>
   `Manager round: agent messages (${n} new). Read ${cfg.board}/manager/COMMS.md and follow it.`;
@@ -323,7 +327,7 @@ const keys = async (address, list) => {
   if (k.code !== 0) throw new Error(lastLine(k.stderr || k.stdout) || `hc keys exited ${k.code}`);
 };
 
-const send = async (address, text) => {
+export const send = async (address, text) => {
   const r = await hc(["send", address, text]);
   if (r.code !== 0) throw new Error(lastLine(r.stderr || r.stdout) || `hc send exited ${r.code}`);
 };
