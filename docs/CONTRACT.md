@@ -94,6 +94,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `done_shown` | integer | how many of the newest Done cards the taskboard lists while the Done column is collapsed (a toggle at the foot of the column shows all); not a positive whole number = default | default `12` |
 | `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
 | `waiting_limit_minutes` | integer | default of the taskboard strip's Waiting limit: minutes a board worker may hold a task in Waiting before the strip (Manager on) nudges it to write a hand-over summary and park the task (`claim.py --park`, section 14); the strip's input field overrides it and keeps its value across restarts; invalid = 5 | default `5` |
+| `agent_default_folder` | path or null | the folder the taskboard's "+ Agent" form starts with (the form opens a tab running Claude there, with the chosen role, model and effort; the folders of the running agents are offered next to it); null = the field starts empty | default `null` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 

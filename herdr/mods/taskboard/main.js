@@ -12,7 +12,7 @@
 //                in parallel with the reviewer's round (only with Agent_Comms on),
 //              - moves a task the reviewer left in Agent Review to Waiting, so nothing hangs silently.
 //            Handing out and watching cost no tokens: only reviews and messages wake an agent.
-//   "board"  the agents (click: off -> pool -> reviewer -> manager -> off; on a worker's or the reviewer's chip the
+//   "board"  the agents (+ Agent opens a form: folder, role, model, effort; it starts Claude in a new tab, TASK-124; click: off -> pool -> reviewer -> manager -> off; on a worker's or the reviewer's chip the
 //            model and effort tags cycle its default, models.js) and eight columns, To Be Refined .. Done. Cards
 //            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (Obsidian, only with a
 //            vault), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
@@ -33,11 +33,13 @@ import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey, waitingCount } from "./stories.js";
 import { reviewerRun, REVIEWER_MODEL, runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
+import { ROLES, EFFORT_CHOICES, folderChoices, newForm, formProblem, effectiveModel, cleanFolder } from "./newagent.js";
+import { MODELS } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
-  sendFresh, sendRun, send, nudgePrompt, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
+  sendFresh, sendRun, send, nudgePrompt, launchAgent, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
 } from "./data.js";
 
 const C = {
@@ -130,6 +132,9 @@ export default class Taskboard extends View {
     this.openStory = null; // board, Stories view: the open folder (story card id, or "none"); null = all folders
     this.expanded = new Set(); // board: ids of the cards opened to show all their facts
     this.doneOpen = false; // board: the Done column lists every card, not only the newest few
+    this.form = null; // board: the open "+ Agent" form {folder, role, model, effort} (newagent.js), or null
+    this.folderInput = null; // board: the form's folder field
+    this.starting = false; // board: an agent is being started
     this.opening = null; // board: the task id whose Details click is opening (or starting) the web view
     if (this.part === "strip") {
       this.limitInput = InputState.new({ placeholder: "min", value: String(effectiveLimit(shared(WAIT_LIMIT), 5)) });
@@ -425,6 +430,60 @@ export default class Taskboard extends View {
     setShared(REVIEWING, { id: t.id, at: Date.now() });
     this.say(`${t.id} → reviewer @${rv.address} (${startTag(run, started)})`);
     cx.notify();
+  }
+
+  // "+ Agent": open or close the form; the folder starts at the configured default (agent_default_folder)
+  toggleForm(cx) {
+    if (this.form) { this.form = null; cx.notify(); return; }
+    this.form = newForm(this.cfg.agentFolder ?? "");
+    if (!this.folderInput) {
+      this.folderInput = InputState.new({ placeholder: "folder, e.g. C:/git/my-repo", value: this.form.folder });
+      this.folderInput.on("change", () => { if (this.form && !this.fillingFolder) this.form.folder = this.folderInput.value(); });
+    } else this.setFolder(this.form.folder);
+    cx.notify();
+  }
+
+  setFolder(f) { this.fillingFolder = true; this.folderInput.set_value(f); this.fillingFolder = false; if (this.form) this.form.folder = f; }
+
+  startAgent(cx) {
+    if (this.starting || !this.form) return;
+    const form = { ...this.form, folder: cleanFolder(this.folderInput?.value() ?? this.form.folder) };
+    const problem = formProblem(form);
+    if (problem) { this.say(problem, true); cx.notify(); return; }
+    this.starting = true;
+    this.say(`Starting an agent in ${form.folder}…`);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const r = await launchAgent(form, sleeper(cx));
+        this.say(`Started @${r.address} in ${form.folder} (${ROLES.find(([v]) => v === form.role)?.[1]}, ${effectiveModel(form)}${form.effort !== "default" ? ` · ${form.effort}` : ""})`);
+        this.form = null;
+      } catch (e) { this.say(`+ Agent: ${e.message ?? e}`, true); }
+      this.starting = false;
+      cx.notify();
+    });
+  }
+
+  // the form: folder (default from the config, running agents' folders to pick), role, model, effort
+  agentForm(agents) {
+    const f = this.form;
+    const folders = folderChoices(this.cfg.agentFolder, panes().filter((p) => p.terminal && agents.some((a) => a.address === p.terminal)).map((p) => p.cwd));
+    const seg = (id, label, on, go, dim) => div().id(id).flex_none().px(8).py(2).rounded(5).border(1).border_color(on ? C.accent : C.line)
+      .bg(on ? "#2a2214" : "#00000000").font_family(MONO).text_size(11).text_color(on ? C.accent : dim ? C.dim : C.soft)
+      .cursor_pointer().hover((st) => st.opacity(0.85)).on_click((_e, cx) => { cx.stop_propagation(); go(cx); }).child(label);
+    const row = (label, ...kids) => h_flex().gap(6).items_center().flex_wrap().child(div().w(52).flex_none().child(mono(10, C.dim, label))).children(kids);
+    const reviewer = f.role === "reviewer";
+    return v_flex().id("tb-agent-form").w_full().flex_none().gap(6).p(8).rounded(6).border(1).border_color(C.line).bg(C.strip)
+      .child(row("FOLDER", Input.new(this.folderInput).id("tb-form-folder").w(420).h(22).px(6).rounded(5).border(1).border_color(C.line).bg(C.raised).text_size(11).text_color(C.text)))
+      .when(folders.length > 0, (el) => el.child(row("", ...folders.map((d, i) => seg(`tb-form-dir-${i}`, d, cleanFolder(f.folder).toLowerCase() === d.toLowerCase(), () => this.setFolder(d))))))
+      .child(row("ROLE", ...ROLES.map(([v, l]) => seg(`tb-form-role-${v || "off"}`, l, f.role === v, (cx) => { f.role = v; cx.notify(); }))))
+      .child(row("MODEL", ...MODELS.map((m) => seg(`tb-form-model-${m}`, m, effectiveModel(f) === m, (cx) => { if (!reviewer) { f.model = m; cx.notify(); } }, reviewer)),
+        ...(reviewer ? [mono(10, C.dim, "the reviewer always runs on Opus")] : [])))
+      .child(row("EFFORT", ...EFFORT_CHOICES.map((e) => seg(`tb-form-effort-${e}`, e, f.effort === e, (cx) => { f.effort = e; cx.notify(); }))))
+      .child(h_flex().gap(6).items_center()
+        .child(div().w(52).flex_none())
+        .child(this.btn("tb-form-go", this.starting ? "Starting…" : "Start agent", "go", (cx) => this.startAgent(cx), this.starting))
+        .child(this.btn("tb-form-cancel", "Cancel", "plain", (cx) => { this.form = null; cx.notify(); })));
   }
 
   setRole(cx, a, list) {
@@ -793,8 +852,10 @@ export default class Taskboard extends View {
           .children(agents.map((a) => this.agentChip(a, agents)))
           .when(!agents.length, (el) => el.child(mono(11, C.dim, "no agents running"))))
         .child(mono(10, C.dim, "click: pool → reviewer → manager → off · tags: model, effort"))
+        .child(this.btn("tb-add-agent", this.form ? "× Agent" : "+ Agent", this.form ? "on" : "plain", (cx) => this.toggleForm(cx)))
         .child(this.btn("tb-next", `Hand out next${freeTasks.length ? ` (${freeTasks.length})` : ""}`, "go",
           (cx) => cx.spawn(async (cx) => { await this.handOut(cx); }), !freeTasks.length || !freeAgents.length)))
+      .when(!!this.form && ok, (el) => el.child(this.agentForm(agents)))
       .when(!!this.problem, (el) => el.child(mono(11, C.red, `backlog: ${this.problem}`)))
       .when(!!this.note && Date.now() - this.note.at < 20000, (el) => el.child(mono(11, this.note.bad ? C.red : C.working, this.note.text)))
       .when(ok, (el) => { const bar = this.themeBar(themeSel, groups); return bar ? el.child(bar) : el; })

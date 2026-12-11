@@ -11,6 +11,7 @@
   "vault_backlog_folder": "Backlog",
   "agent_comms_dir": null,
   "agent_comms_project_dirs": null,
+  "agent_default_folder": null,
   "obsidian_exe": null,
   "browser_port": 6420,
   "done_shown": 12,

@@ -9,13 +9,16 @@
 //   hc keys <t> c l a u d e … enter, hc send   `claude --model <x> [--effort <y>]` into the shell left behind, then the
 //                                              one-line prompt (restartClaude)
 //   hc keys <t> / c l e a r enter, hc send     a fresh context, then the one-line prompt (the manager's rounds)
+//   tab.new {folder, argv}, hc label <t> …    the "+ Agent" form: a new tab running Claude, then its role and model labels
+//                                              (launchAgent, newagent.js)
 //   hc run --bg ... backlog browser -p <port>  the Backlog.md web view behind Details (started once, kept running)
 //
 // Every user value comes from local.json beside main.js (written by install.py: the whole ~/.agent-board config,
 // see docs/CONTRACT.md). Without it, or without a required key, the board shows "not configured". Status names
 // come from `statuses` and are only ever used through their keys (refine, todo, ready, in_progress, agent_review,
 // owner_review, waiting, done).
-import { exec, hc, readTextFile, appHome, home, terminals, agents } from "herdr";
+import { exec, hc, run, readTextFile, appHome, home, terminals, agents } from "herdr";
+import { formProblem, tabArgs, labelPlan, appeared, previousHolders } from "./newagent.js";
 import { parseThemes } from "./themes.js";
 import { doneShown } from "./themefilter.js";
 import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
@@ -66,6 +69,7 @@ export function configFrom(cfg, path = "local.json") {
     vault: dir(cfg.vault_dir), // null: no vault (no "Open review")
     vaultFolder: str(cfg.vault_backlog_folder)?.replace(/^\/+|\/+$/g, "") ?? "Backlog",
     comms: dir(cfg.agent_comms_dir), // null: Agent_Comms off (no peek, no messages round, no count)
+    agentFolder: dir(cfg.agent_default_folder), // null: the "+ Agent" form starts empty, with the running agents' folders to pick from
     obsidian: str(cfg.obsidian_exe), // null: Windows uses the standard per-user install path (openInObsidian)
     browserPort: port(cfg.browser_port) ?? BROWSER_PORT, // the Backlog.md web view (Details)
     // set but not a port number: Details says so and starts nothing (unset or null = the default)
@@ -311,11 +315,37 @@ export const available = (list, cooling) =>
 // off -> pool -> reviewer -> manager -> off; one reviewer and one manager at a time
 export async function cycleRole(a, list) {
   const next = a.role === null ? "yes" : a.role === "pool" ? "reviewer" : a.role === "reviewer" ? "manager" : "";
-  if (next === "manager" || next === "reviewer") {
-    for (const m of list.filter((x) => x.role === next && x.address !== a.address)) await hc(["label", m.address, `${ROLE_LABEL}=`]);
-  }
-  return hc(["label", a.address, `${ROLE_LABEL}=${next}`]);
+  return assignRole(a.address, next, list);
 }
+
+// role "yes" | "reviewer" | "manager" | "" on an agent; a reviewer or manager first leaves the previous holder (previousHolders)
+export async function assignRole(address, role, list) {
+  for (const m of previousHolders(list, role, address)) await hc(["label", m.address, `${ROLE_LABEL}=`]);
+  return hc(["label", address, `${ROLE_LABEL}=${role}`]);
+}
+
+// the "+ Agent" form (newagent.js): a new tab running Claude in the form's folder, then its labels. The new agent is
+// the first address that wasn't there before; Claude takes a few seconds to report as an agent. -> {address}. Throws
+// with the reason (the tab stays open for the owner to see).
+export async function launchAgent(form, sleep) {
+  const problem = formProblem(form);
+  if (problem) throw new Error(problem);
+  const before = new Set(agents().map((a) => a.address));
+  run("tab.new", tabArgs(form));
+  let found = null;
+  for (let waited = 0; !found; waited += 500) {
+    if (waited >= LAUNCH_WAIT_MS) throw new Error(`no new agent within ${LAUNCH_WAIT_MS / 1000} s; see the new tab`);
+    await sleep(500);
+    found = appeared(before, agents());
+  }
+  const list = agentList({ statuses: {} }, []); // roles of the agents as they are now (no tasks: holds stays empty)
+  for (const [key, value] of labelPlan(form)) {
+    const r = key === ROLE_LABEL ? await assignRole(found.address, value, list) : await setLabel(found.address, key, value);
+    if (r.code !== 0) throw new Error(`hc label ${found.address}: ${lastLine(r.stderr || r.stdout)}`);
+  }
+  return { address: found.address };
+}
+const LAUNCH_WAIT_MS = 30000;
 
 // an agent's model or effort label (models.js); value "" clears it
 export const setLabel = (address, key, value) => hc(["label", address, `${key}=${value}`]);
