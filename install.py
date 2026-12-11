@@ -364,6 +364,21 @@ def plan_keys(plan: Plan, replace: set[str]) -> None:
             else:
                 plan.warn("key", f"{section} {key}", f"already bound to {sec[key]!r}; the kit wants {action!r}. "
                                                      f"Re-run with --replace-key {key} to take it")
+    # kit shortcuts an earlier install added that the kit no longer has: removed (or the user's own binding from
+    # before --replace-key restored) while they still hold the kit's action; a key the user rebound stays theirs
+    wanted = {f"{section}/{key}" for section, binds in add.items() for key in binds}
+    for ref, action in prev.items():
+        if ref in wanted:
+            continue
+        section, key = ref.split("/", 1)
+        if doc.get(section, {}).get(key) != action:
+            continue
+        if ref in replaced:
+            doc[section][key] = replaced[ref]
+            plan.say("restore", f"{section} {key} -> {replaced[ref]}", "no longer a kit shortcut; your binding before")
+        else:
+            del doc[section][key]
+            plan.say("del key", f"{section} {key}", "no longer a kit shortcut")
     plan.manifest["keys_added"] = added
     plan.manifest["keys_replaced"] = {r: v for r, v in replaced.items() if r in added}
     if json.dumps(doc, sort_keys=True) == before:
@@ -507,17 +522,6 @@ def read_statuses(config_yml: str) -> list[str]:
     return []
 
 
-def plan_usage(plan: Plan) -> None:
-    """The usage clock's per-session Claude settings: the taskboard starts board agents with
-    `claude --settings <board_dir>/usage/settings.json`, so ~/.claude/settings.json stays untouched."""
-    if plan.cfg.get("usage_clock") is False:
-        return
-    board = Path(plan.cfg["board_dir"])
-    cmd = f'"{plan.cfg["python"]}" -I "{posix(board)}/tools/usage_statusline.py"'
-    settings = {"statusLine": {"type": "command", "command": cmd, "padding": 0, "refreshInterval": 30}}
-    plan_file(plan, board / "usage" / "settings.json", dumps(settings))
-
-
 def plan_board(plan: Plan, values: dict, flags: dict) -> None:
     board = Path(plan.cfg["board_dir"])
     yml = board / "backlog" / "config.yml"
@@ -635,18 +639,45 @@ def plan_schedule(plan: Plan) -> None:
 def plan_stale(plan: Plan) -> None:
     """Kit files from an earlier install that this install no longer has (a feature switched off, a file
     dropped from the kit): removed if unchanged, else reported."""
+    removed: list[Path] = []
+    heading = False
     for path, digest in plan.manifest.get("files", {}).items():
         if path in plan.considered:
             continue
+        if not heading:
+            plan.lines.append("no longer in the kit")
+            heading = True
         p = Path(path)
         cur = read_bytes(p)
         if cur is None:
             continue
         if sha(cur) == digest:
             plan.say("remove", p, "no longer part of this install")
-            plan.steps.append(lambda p=p: p.unlink())
+            removed.append(p)
         else:
             plan.warn("leave", p, "no longer part of this install but changed since; delete it yourself")
+    # a mod dropped from the kit: also the files herdr-app check wrote into it, then its folder once empty
+    mods = plan.paths.herdr / "mods"
+    for d in sorted({p.parent for p in removed if p.parent.parent == mods} - set(plan.mods)):
+        for g in HERDR_GENERATED:
+            if (d / g).is_file():
+                plan.say("remove", d / g, "written by herdr-app check")
+                removed.append(d / g)
+
+    # folders the removed files leave empty go too (a mod folder, its themes/, <board>/usage), never a shared root
+    paths = plan.paths
+    roots = frozenset({paths.home, paths.herdr, mods, paths.herdr / "layouts", paths.claude, paths.claude / "hooks",
+                       Path(plan.cfg["board_dir"])})
+
+    def remove_files(removed=tuple(removed)):
+        for p in removed:
+            p.unlink(missing_ok=True)
+        for d in sorted({p.parent for p in removed}, key=lambda d: len(d.parts), reverse=True):
+            while d not in roots and d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+                d = d.parent
+    if removed:
+        plan.steps.append(remove_files)
 
 
 def build_plan(args, paths: Paths) -> Plan:
@@ -690,15 +721,14 @@ def build_plan(args, paths: Paths) -> Plan:
     values = placeholders(cfg, paths)
 
     plan.lines.append("herdr")
-    lay = source(plan, "herdr/layouts/office-board.json")
+    lay = source(plan, "herdr/layouts/board.json")
     if lay:
-        plan_file(plan, paths.herdr / "layouts" / "office-board.json", lay.read_bytes())
+        plan_file(plan, paths.herdr / "layouts" / "board.json", lay.read_bytes())
     plan_mods(plan)
     plan_keys(plan, set(args.replace_key or []))
 
     plan.lines.append(f"board ({posix(cfg['board_dir'])})")
     plan_board(plan, values, flags)
-    plan_usage(plan)
     tools = source(plan, "board/tools")
     if tools:
         for f in sorted(tools.glob("*.py")):

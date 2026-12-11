@@ -2,7 +2,7 @@
 //
 // An agent's pane gets the name "TASK-n <short title>" (pane.rename) while it holds a task (assignee @<address>,
 // in a holding status: In Progress or Waiting), and its previous name back once it holds none (handed in,
-// released, Done). The office floor, pane headers, the spaces sidebar and the picker show pane names; tabs keep
+// released, Done). Pane headers (layout board), the spaces sidebar and the picker show pane names; tabs keep
 // their own names.
 //
 // records (shared key taskboard.names, so a reload remembers): { [pane]: { task, set, prev } }

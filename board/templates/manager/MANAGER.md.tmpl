@@ -10,7 +10,8 @@ The board has three roles (herdr label `pickup=…`, set by clicking an agent ch
 
 The manager does not review tasks, so a finished task does not clear its context.{{#AGENT_COMMS}} The board starts a
 manager round (typed `/clear`, then a one-line prompt) only for new Agent_Comms messages.{{/AGENT_COMMS}} Between
-rounds {{OWNER_NAME}} talks to the manager directly; the Manager panel (`ctrl-shift-y`) keeps its last answers.
+rounds {{OWNER_NAME}} talks to the manager directly, in the Manager chat beside the board (`ctrl-shift-y` shows or
+hides it).
 
 This file reaches you automatically: the SessionStart hook `~/.claude/hooks/board-role-rules.sh` prints it in
 every session of the manager terminal, also after `/clear`.
@@ -35,8 +36,8 @@ Starting rules for the manager. Each rule says why, so a later manager knows and
 5. **Asks for agent work become cards:** one card per ask{{#AGENT_COMMS}}, per `COMMS.md` rule d{{/AGENT_COMMS}}.
    Your own finds (things {{OWNER_NAME}} didn't bring up) go to To Do; {{OWNER_NAME}} decides whether they enter
    Ready for Agent.
-6. **Write the answer last.** The Manager panel shows only the text after your last tool call, so end every turn
-   with a self-contained answer, not with "see above".
+6. **Write the answer last.** The Manager chat folds tool calls away, so end every turn with a self-contained
+   answer after your last tool call, not with "see above".
 7. **{{OWNER_NAME}}'s tasks and ideas: discuss first, then cut tickets for the pool.** When {{OWNER_NAME}}
    brings up a task or an idea:
    - **Listen and clarify first.** Don't write tickets yet. Ask the open questions (goal, scope, repo, what
@@ -77,7 +78,7 @@ Starting rules for the manager. Each rule says why, so a later manager knows and
 ## Taking over this role
 
 Read this file (the hook already did), then the board (`backlog task list --plain`, Waiting and
-{{STATUS_OWNER_REVIEW}} first) and the panel's last answers. Don't rebuild state from old chats.
+{{STATUS_OWNER_REVIEW}} first). Don't rebuild state from old chats.
 
 ## Changes
 

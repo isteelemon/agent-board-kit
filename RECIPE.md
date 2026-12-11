@@ -2,11 +2,11 @@
 
 A personal task board for Claude Code agents. Tasks live in a Backlog.md board; worker agents take the tasks
 in the column *Ready for Agent*, a reviewer agent checks their work, and a manager agent is the owner's
-standing partner. A herdr window (layout `office-board`) shows it all: the office floor with one desk per
-agent, the task board view (`ctrl-shift-j`), the manager's answer pin (`ctrl-shift-y`) and a transcript view
-(`ctrl-shift-m`). Two parts are optional and off unless you set them: an Obsidian vault (board mirror and
-documentation check) and Agent_Comms (messages between the agents of different people through a shared
-folder).
+standing partner. A herdr window (layout `board`) shows it all: the task board (`ctrl-shift-j` flips between the
+status columns and the Stories view), the agents' terminals below it and the manager chat on the right
+(`ctrl-shift-y` shows or hides it). Two parts are optional and off unless you set them: an Obsidian vault (board
+mirror and documentation check) and Agent_Comms (messages between the agents of different people through a
+shared folder).
 
 This file is the install brief for a person and for their Claude agent. What each part does is in
 `README.md`; the binding rules for the kit's layout and installer are in `docs/CONTRACT.md`.
@@ -22,7 +22,7 @@ This file is the install brief for a person and for their Claude agent. What eac
 | Git | any recent | https://git-scm.com/download/win (on Windows Git Bash runs the Claude Code hooks) |
 | Obsidian (optional) | any | https://obsidian.md, only if you want the vault mirror |
 
-Start herdr-app once before installing: it writes your `keys.json`, which the installer adds its three
+Start herdr-app once before installing: it writes your `keys.json`, which the installer adds its two
 shortcuts to.
 
 ## Install (as a person)
@@ -45,9 +45,9 @@ shortcuts to.
    python install.py --apply
    ```
 
-4. If the summary says a shortcut is taken (`ctrl-shift-j`, `ctrl-shift-m` or `ctrl-shift-y`), either keep
+4. If the summary says a shortcut is taken (`ctrl-shift-j` or `ctrl-shift-y`), either keep
    yours or give it to the kit with `python install.py --apply --replace-key ctrl-shift-y`.
-5. Open a new terminal (so it sees `BACKLOG_CWD`), start herdr-app and switch to the layout `office-board`
+5. Open a new terminal (so it sees `BACKLOG_CWD`), start herdr-app and switch to the layout `board`
    (`ctrl-shift-l`). Label terminals with the board roles: `pickup=yes` (worker), `pickup=reviewer`,
    `pickup=manager`.
 
@@ -73,8 +73,8 @@ Hand your agent this section, or say "install the agent board kit in <folder> fo
 
 ## What the installer does
 
-- herdr: copies the layout and the four mods to `~/.config/herdr-app/`, writes each mod's `local.json` from
-  your config, adds the three shortcuts to `keys.json`, then runs `herdr-app check` on each mod.
+- herdr: copies the layout and the two mods (`taskboard`, `transcript`) to `~/.config/herdr-app/`, writes each mod's `local.json` from
+  your config, adds the two shortcuts to `keys.json`, then runs `herdr-app check` on each mod.
 - Board: creates the board with `backlog init` and the seven statuses if the board folder has none (an
   existing board keeps its `config.yml`; missing statuses are reported), copies the tools to `<board>/tools/`
   and renders the role files to `<board>/manager/`. Sets `BACKLOG_CWD` to the board if it is unset.
@@ -125,7 +125,7 @@ python install.py --uninstall           (dry run: what would be removed)
 python install.py --uninstall --apply
 ```
 
-This removes the kit files that are unchanged, the three shortcuts (a key you gave the kit with
+This removes the kit files that are unchanged, the two shortcuts (a key you gave the kit with
 `--replace-key` gets your old binding back), the kit's hook entries, the board section of `CLAUDE.md` and the
 scheduled vault task. It keeps your board (tasks and `config.yml`), `~/.agent-board/config.json`, files you
 changed and `BACKLOG_CWD`; delete those yourself if you are done with the kit. Then remove the kit folder.
@@ -136,8 +136,8 @@ changed and `BACKLOG_CWD`; delete those yourself if you are done with the kit. T
 - A second `python install.py --apply` reports `Done: 0 change(s) made.`
 - In a new terminal, `backlog task list --plain` works without a path, and
   `backlog task create "Smoke test" -s "Ready for Agent"` puts a card in the *Ready for Agent* column.
-- herdr-app shows the layout `office-board`; `ctrl-shift-j`, `ctrl-shift-m` and `ctrl-shift-y` open the task
-  board, the transcript and the manager pin.
+- herdr-app shows the layout `board`; `ctrl-shift-j` flips the board between columns and Stories, `ctrl-shift-y`
+  shows or hides the manager chat.
 - A new Claude Code session in a terminal labelled `pickup=manager` starts with the manager's rules.
 
 ## Watch out
@@ -162,4 +162,3 @@ python build_zip.py
 writes `dist/agent-board-kit-<date>-<commit>.zip` (`--version` names it yourself) with the kit's parts only:
 no git data, worktrees, `local.json`, `config.json`, caches or backups. `--deny-words <file>` (one word per
 line, kept outside the kit) stops the build if a file contains one of them, e.g. your own name or employer.
-The zip includes `herdr/mods/office/LICENSE` (MIT); keep it in every copy.

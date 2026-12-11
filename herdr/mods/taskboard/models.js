@@ -66,9 +66,7 @@ export function claimRun(stdout) {
 // The start line is typed with `hc keys`, one key per character, not sent: hc send wraps its text in <hc from=...>
 // tags, which a shell would try to run. hc keys (checked 2026-12-10) has keys for a-z, 0-9, "space" and
 // . / - ' \ = , [ ]; a capital is shift+<letter> (a bare "Z" types z). It has none for " : _ ~ % $ @ ( ) +, and one
-// unknown key fails the whole call, so Claude never restarts. An absolute Windows path (C:/...) can't be typed at
-// all: the settings path is typed relative to the agent's working folder, and when that still can't be typed the
-// agent starts without --settings (the usage clock is optional; a hand-out must never fail because of it).
+// unknown key fails the whole call, so Claude never restarts.
 const TYPABLE = /^[A-Za-z0-9 .\/\\'=,\[\]-]*$/;
 export const typable = (text) => TYPABLE.test(String(text));
 
@@ -76,39 +74,8 @@ export const typable = (text) => TYPABLE.test(String(text));
 export const typedKeys = (text) =>
   [...String(text)].map((c) => (c === " " ? "space" : /[A-Z]/.test(c) ? `shift+${c.toLowerCase()}` : c));
 
-const drive = (p) => (/^[A-Za-z]:/.test(p) ? p[0].toLowerCase() : null);
-const segments = (p) => p.split("/").filter((s) => s && s !== ".");
-
-// path `to` relative to folder `from`, with forward slashes; null when there is none (another drive, a relative
-// input, `..` inside, or `to` is `from` itself or above it). Drive-letter paths compare case-insensitively.
-export function relativePath(from, to) {
-  if (!from || !to) return null;
-  const f = String(from).replace(/\\/g, "/"), t = String(to).replace(/\\/g, "/");
-  const win = drive(f) !== null || drive(t) !== null;
-  if (win ? drive(f) === null || drive(f) !== drive(t) : !f.startsWith("/") || !t.startsWith("/")) return null;
-  const a = segments(win ? f.slice(2) : f), b = segments(win ? t.slice(2) : t);
-  if (a.includes("..") || b.includes("..")) return null;
-  const same = (x, y) => (win ? x.toLowerCase() === y.toLowerCase() : x === y);
-  let i = 0;
-  while (i < a.length && i < b.length && same(a[i], b[i])) i++;
-  if (i === b.length) return null;
-  return [...Array(a.length - i).fill(".."), ...b.slice(i)].join("/");
-}
-
-// the --settings value to type for an agent whose shell is in folder `cwd`: the path relative to it, in single
-// quotes if it holds a space; null when it can't be typed (no relative path, or a character hc keys lacks)
-export function settingsArg(settings, cwd) {
-  const rel = settings ? relativePath(cwd, settings) : null;
-  if (!rel || rel.includes("'")) return null;
-  const arg = /\s/.test(rel) ? `'${rel}'` : rel;
-  return typable(arg) ? arg : null;
-}
-
 // the command line that starts the agent's Claude for a run
-// `settingsArg` (optional): the typed value of `--settings <file>` (settingsArg above), a Claude settings file for
-// this session only: the board's usage statusline (board/tools/usage_statusline.py), so ~/.claude/settings.json
-// stays untouched.
-export const startLine = (run, settingsArg = null) => `claude --model ${run.model}${run.effort && run.effort !== "default" ? ` --effort ${run.effort}` : ""}${settingsArg ? ` --settings ${settingsArg}` : ""}`;
+export const startLine = (run) => `claude --model ${run.model}${run.effort && run.effort !== "default" ? ` --effort ${run.effort}` : ""}`;
 
 // the run as a short tag for chips and notes, e.g. "opus", "sonnet · high"
 export const runTag = (run) => `${run.model}${run.effort && run.effort !== "default" ? ` · ${run.effort}` : ""}`;

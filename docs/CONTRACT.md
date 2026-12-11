@@ -21,11 +21,9 @@ githooks/deny_scan.py     the scan behind it
 tests/                    repo only, not in the zip: tests against a throwaway board (python -I tests/<file>.py)
 
 herdr/
-  layouts/office-board.json
-  mods/taskboard/         own mod: board view and strip
-  mods/manager-pin/       own mod: the manager's answer panel
-  mods/transcript/        own mod: transcript view
-  mods/office/            third-party mod with local edits (see section 8)
+  layouts/board.json
+  mods/taskboard/         own mod: board view (columns and Stories) and strip
+  mods/transcript/        own mod: the manager chat (follows the terminal labelled pickup=manager)
   keys.add.json           only the shortcuts the kit adds (section 7)
 
 board/
@@ -36,7 +34,6 @@ board/
   tools/import_jira_csv.py
   tools/jira_fetch.py         fetch open stories from the Jira API (token from the credential store), then import_jira_csv.py
   tools/theme_rule.py         the theme and story rule, shared by claim.py and vault_sync.py (section 5)
-  tools/usage_statusline.py   statusline command of board-started agents (section 14)
   templates/config.yml.tmpl
   templates/manager/MANAGER.md.tmpl
   templates/manager/REVIEWER.md.tmpl
@@ -55,11 +52,10 @@ The three role files sit in `templates/manager/` because they are installed to `
 
 | Kit source | Installed to |
 | --- | --- |
-| `herdr/layouts/office-board.json` | `~/.config/herdr-app/layouts/office-board.json` |
+| `herdr/layouts/board.json` | `~/.config/herdr-app/layouts/board.json` |
 | `herdr/mods/<mod>/` | `~/.config/herdr-app/mods/<mod>/`, plus a rendered `local.json` per board mod (section 5) |
 | `herdr/keys.add.json` | merged into `~/.config/herdr-app/keys.json` |
 | `board/tools/*.py` | `<board_dir>/tools/` |
-| (rendered by install.py) | `<board_dir>/usage/settings.json`, the `--settings` file of section 14 (not with `usage_clock` false) |
 | `board/templates/config.yml.tmpl` | `<board_dir>/backlog/config.yml` |
 | `board/templates/manager/*.md.tmpl` | `<board_dir>/manager/*.md` (`COMMS.md` only with Agent_Comms on) |
 | `claude/hooks/*.sh` | `~/.claude/hooks/` (`agent-comms-check.sh` only with Agent_Comms on) |
@@ -96,10 +92,8 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `obsidian_exe` | path or null | Obsidian program the taskboard's "Open review" starts on Windows; null = the standard per-user install (`~/AppData/Local/Programs/Obsidian/Obsidian.exe`). macOS/Linux use `open`/`xdg-open` | default `null` |
 | `browser_port` | integer | port of the Backlog.md web view (`backlog browser`) that the taskboard's Details button opens (`http://127.0.0.1:<port>/board/<TASK-n>`) and starts when the port doesn't answer; a value that is not a port number (1-65535) makes Details report it and start nothing | default `6420` |
 | `done_shown` | integer | how many of the newest Done cards the taskboard lists while the Done column is collapsed (a toggle at the foot of the column shows all); not a positive whole number = default | default `12` |
-| `usage_clock` | boolean | the office's session-limit wall clock and its data path (section 14); `false` = board agents start without `--settings`, `install.py` writes no usage settings | default `true` |
-| `waiting_limit_minutes` | integer | default of the taskboard strip's Waiting limit: minutes a board worker may hold a task in Waiting before the strip (Manager on) nudges it to write a hand-over summary and park the task (`claim.py --park`); the strip's input field overrides it and keeps its value across restarts; invalid = 5 | default `5` |
 | `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
-| `waiting_limit_minutes` | integer | minutes a task may sit in Waiting under a worker before the taskboard nudges it to park (section 15); the strip's input field overrides it | default `5` |
+| `waiting_limit_minutes` | integer | default of the taskboard strip's Waiting limit: minutes a board worker may hold a task in Waiting before the strip (Manager on) nudges it to write a hand-over summary and park the task (`claim.py --park`, section 14); the strip's input field overrides it and keeps its value across restarts; invalid = 5 | default `5` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 
@@ -154,8 +148,8 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   "Approved by `<owner_name>`", "`<owner_name>` feedback"); status names come from `statuses`.
 - `local.json` is never part of the kit repo or the zip (`herdr/mods/.gitignore`).
 - Of the own mods only `taskboard` reads a `local.json` (required keys: `owner_name`, `board_dir`,
-  `backlog_exe`). `manager-pin` and `transcript` hold no user values (the role label is the board's, the
-  session files are Claude Code's under `~/.claude`), so they need none and ignore one if install.py writes it.
+  `backlog_exe`). `transcript` holds no user values (the role label is the board's, the
+  session files are Claude Code's under `~/.claude`), so it needs none and ignores the one install.py writes.
 - Details (every card) opens the card in the Backlog.md web view on `browser_port`. When the port doesn't
   answer, the taskboard starts `backlog browser -p <port> --no-open` in the board folder as a herdr-core terminal
   without a pane (`hc run --bg --name board-web-view`), never with `--non-interactive` (that silently takes
@@ -215,11 +209,19 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 
 - The kit follows herdr's sharing format: `layouts/<name>.json` + `mods/<name>/` + `RECIPE.md`
   (`~/.config/herdr-app/AGENTS.md`, section "Layouts and mods other people made").
-- Mods used by `office-board`: `office`, `taskboard`, `manager-pin`, `transcript`.
-- `keys.add.json` holds only the three added shortcuts, in herdr's `keys.json` shape (`"global"` section):
-  `ctrl-shift-j` → `taskboard.toggle`, `ctrl-shift-m` → `mod.open:transcript`,
-  `ctrl-shift-y` → `layout.toggle:manager-pin`. A key the user already binds to something else is not
-  replaced: install.py reports it and asks for `--replace-key <key>`.
+- Layout `board` (TASK-113, 2026-12-11), top to bottom: herdr's own `terminals-bar` (spaces, tabs, window
+  buttons; draggable), the taskboard strip, then the taskboard board part over a row of the agents' terminals
+  (the active tab, pane headers by herdr's own `pane` mod) and the manager chat (`transcript`, props
+  `{ follow: "manager" }`, block `manager-chat`, 460 px, 300 to 900). Kit mods used: `taskboard`, `transcript`;
+  the other two are herdr's built-ins. The board block is always shown: there is no stack and no office.
+- `keys.add.json` holds only the two added shortcuts, in herdr's `keys.json` shape (`"global"` section):
+  `ctrl-shift-j` → `taskboard.toggle` (status columns ↔ Stories view), `ctrl-shift-y` →
+  `layout.toggle:manager-chat`. A key the user already binds to something else is not replaced: install.py
+  reports it and asks for `--replace-key <key>`. A kit shortcut dropped from `keys.add.json` is removed on the
+  next `--apply` while it still holds the kit's action (the user's own binding from before `--replace-key` comes
+  back).
+- View commands (`taskboard.toggle`, `.board`, `.stories`, `.auto`) reach both taskboard parts; only the strip
+  flips the shared switch, else the flip runs twice (TASK-58).
 - After installing, `herdr-app check` runs for each mod; `mod.json` is written before the JS files.
 - Board roles are herdr labels on terminals: `pickup=yes|reviewer|manager`.
 - Model and effort per agent are herdr labels on terminals as well (taskboard `models.js`; resolution, Opus cap
@@ -243,7 +245,7 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   - **Typable start line (TASK-75):** `hc keys` has keys for `a-z 0-9 . / - ' \ = , [ ]` and `space`; a capital is
     `shift+<letter>`; there is no key for `" : _ ~ % $ @ ( ) +`, and one unknown key fails the whole call. The board
     builds and checks the line **before** `/exit` (`models.js` `typable`), so an untypable line never leaves the
-    agent in a bare shell. Paths in it (section 14) are typed relative to the agent's folder (`hc get` `cwd`).
+    agent in a bare shell. The line holds no paths.
   Board agents must therefore run Claude inside a shell (herdr
   starts them as `powershell -NoExit -Command claude`); a terminal whose program is Claude itself ends with it,
   and the board reports that and gives the task back. The new session gets only `--model` and `--effort`: other
@@ -268,19 +270,14 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
     (`taskboard/release.js`); "Hand out" on one card prefers a worker that didn't release it, else the releaser.
     The owner's "→ Ready" and "Send back" clear the marks.
 
-## 8. Third-party office mod
+## 8. Removed parts (TASK-113, 2026-12-11)
 
-`mods/office` comes from https://github.com/michaellandi/herdr-office-layout (branch main). Upstream has an
-MIT licence (checked 2026-12-09: `LICENSE` at the repo root, "Copyright (c) 2026 Mike Landi" and "the
-herdr-office-layout authors"). MIT allows shipping a modified copy, so the kit ships `herdr/mods/office/` as
-a full copy with the local edits, and must include:
-
-- `herdr/mods/office/LICENSE`: the upstream licence text unchanged;
-- `herdr/mods/office/UPSTREAM.md`: source URL, the upstream commit it is based on, and a list of the local
-  edits (themes lookup fix, board rooms, Manager's office, Review room).
-
-The office mod gets its user-specific values the same way as the own mods (section 5). `office-peek`
-(Apache 2.0) is not used by `office-board` and is not shipped.
+The owner dropped the office view until the way of working is settled. Gone from the kit: the third-party
+`office` mod (MIT, michaellandi/herdr-office-layout, with the board rooms and task bubble), `manager-pin`
+(pinned manager answers), `usage-clock` with `board/tools/usage_statusline.py` and the `--settings` start flag,
+the transcript's pane view (`ctrl-shift-m`), and the taskboard's `doing.js` (`taskboard.doing`, only the office
+read it). `install.py --apply` removes their installed files when unchanged (section 9, stale files). The code
+stays in the kit's git history (last commit with them: the parent of the TASK-113 merge).
 
 ## 9. Install rules
 
@@ -380,40 +377,7 @@ at each hand-out and reviewer round; nothing types `/model` or `/effort`, and no
 - **herdr:** labels are read with `hc get --json <t>` (config `hc_exe`, else `hc` on PATH). Without `hc`, or for
   an unknown terminal, the agent's labels count as unset (stderr says so).
 
-## 14. Usage clock (session limit)
-
-Decided by the owner on 2026-12-10. The office lounge shows how much of Claude's 5-hour session limit is used.
-The data is Claude Code's statusLine `rate_limits`, which a Team login gets after the first response.
-
-- **Data path:** the taskboard starts every board agent's Claude (hand-out and reviewer round, section 13) with
-  `--settings <board_dir>/usage/settings.json`, typed **relative to the agent's folder** (e.g.
-  `../my-board/usage/settings.json`; `models.js` `settingsArg`), because `hc keys` can't type a drive-letter
-  colon or a double quote. A path with a space is typed in single quotes. When no typable relative path exists
-  (another drive, `_` or `(` in the path) the agent starts **without** `--settings` and the board's note says
-  "usage clock off for this start": the clock is optional, a hand-out never fails because of it. The file holds only
-  `statusLine: { type: "command", command: "<python> -I <board_dir>/tools/usage_statusline.py", padding: 0,
-  refreshInterval: 30 }`. `--settings` lasts one session, so `~/.claude/settings.json` is never touched and the
-  owner's own sessions show no statusline. `usage_clock: false` leaves the flag out.
-- **Writer** (`usage_statusline.py`, stdlib, never fails a session): reads the statusLine JSON on stdin and writes
-  `<board_dir>/usage/usage.json` through a temp file and `os.replace` (a failed replace is skipped):
-  `{ "written_at": <epoch s>, "five_hour": { "used_percentage": 0-100, "resets_at": <epoch s> }, "seven_day": { ... } }`.
-  A payload without `rate_limits` writes nothing; a window missing on its own keeps its last value. All agents
-  share one account, last write wins. It prints one footer line, `context: N% | 5h N% | 7d N%`.
-  `AGENT_BOARD_USAGE_FILE` overrides the output path (tests).
-- **Pane** (`herdr/mods/usage-clock`, its own pane at the top left of `layouts/office-board.json`, block
-  `usage-clock` in the top row beside the floor, 180 px wide by default, resizable by its divider between 24 and
-  360 px; 24 px is the collapsed state, dragged shut; not part of the office floor). It reads `<board_dir>/usage/usage.json` every 15 s through
-  its `local.json`'s `board_dir`; no clock without the file or with `usage_clock: false`. Its `usage.js` is the
-  pure helper (`parseUsage`, `usageView`, `levelOf`); mods cannot import each other's files, so it is not shared.
-  - **Dial:** a ring of 20 dots filling with the 5h used %, green < 50, yellow < 80, red >= 80, the % in its middle.
-  - **Next-shift neon sign:** "NEXT SHIFT" over the local time the 5h window resets (the next window starts), and
-    "Week N%" under it. A pink tube with a glow ring, the time in cyan. The dial sits above the sign, both in
-    flow boxes, so the text can't overlap.
-  - **No fresh data** (`written_at` older than 120 s, i.e. no board agent running): everything greys out and the
-    sign's label reads "as of HH:MM" (the write time). A window whose `resets_at` has passed shows "–".
-  - No data at all: the pane says that board agents write it while they run.
-
-## 15. Waiting limit (park)
+## 14. Waiting limit (park)
 
 Decided by the owner on 2026-12-11. A worker waiting on the owner must not idle while Ready for Agent has free work.
 
