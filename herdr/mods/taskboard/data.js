@@ -17,6 +17,7 @@
 // owner_review, waiting, done).
 import { exec, hc, readTextFile, appHome, home, terminals, agents } from "herdr";
 import { parseThemes } from "./themes.js";
+import { doneShown } from "./themefilter.js";
 import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, typable, settingsArg, MODEL_NOW_LABEL } from "./models.js";
 
 export const MOD = "taskboard"; // this mod's folder name under mods/ (rename here too if the folder is renamed)
@@ -69,6 +70,7 @@ export function configFrom(cfg, path = "local.json") {
     // set but not a port number: Details says so and starts nothing (unset or null = the default)
     // the usage clock's per-session Claude settings (usage_statusline.py via `claude --settings`); null: off
     usageSettings: cfg.usage_clock === false ? null : `${dir(cfg.board_dir)}/usage/settings.json`,
+    doneShown: doneShown(cfg.done_shown), // Done column: newest cards listed while it is collapsed
     browserPortBad: cfg.browser_port != null && port(cfg.browser_port) === null ? String(cfg.browser_port) : null,
     statuses,
   };
@@ -242,8 +244,8 @@ export async function ensureBrowser(cfg, sleep) {
 export const assignee = (t) => (t.assignees ?? [])[0]?.replace(/^@/, "") ?? null;
 const time = (t) => String(t.updatedAt ?? t.createdAt ?? "");
 
-export function sortTasks(list, key) {
-  if (key === "done") return list.slice().sort((a, b) => time(b).localeCompare(time(a))).slice(0, DONE_SHOWN);
+export function sortTasks(list, key, doneLimit = DONE_SHOWN) { // doneLimit: how many newest Done cards (Infinity = all)
+  if (key === "done") return list.slice().sort((a, b) => time(b).localeCompare(time(a))).slice(0, doneLimit);
   if (key === "agent_review" || key === "owner_review") return list.slice().sort((a, b) => time(a).localeCompare(time(b))); // oldest first
   return list.slice().sort((a, b) => ((b.labels ?? []).includes("rework") - (a.labels ?? []).includes("rework"))
     || (PRIO[a.priority] ?? 3) - (PRIO[b.priority] ?? 3) || (a.ordinal ?? 1e12) - (b.ordinal ?? 1e12) || num(a.id) - num(b.id));

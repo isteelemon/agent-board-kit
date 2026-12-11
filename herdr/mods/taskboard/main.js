@@ -30,6 +30,7 @@ import { props, run, shared, setShared, layout, watchFolder, nextCommand, setBad
 import { planNames } from "./names.js";
 import { planDoing } from "./doing.js";
 import { sections, noJira } from "./themes.js";
+import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey } from "./stories.js";
 import { reviewerRun, REVIEWER_MODEL, runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
@@ -64,6 +65,7 @@ const MESSAGING = "taskboard.messaging"; // shared: {at} while the manager handl
 const DOING = "taskboard.doing"; // shared: {address: "TASK-n · keywords"} what each agent works on, for the office bubble (doing.js)
 const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the strip named after their task (names.js)
 const FILTER = "taskboard.storyFilter"; // shared: [story card id | "none"] the columns show only these stories; [] = all
+const THEME_FILTER = "taskboard.themeFilter"; // shared: [theme key | "~unsorted"] the columns show only these themes; [] = all
 const VIEW = "taskboard.view"; // shared: "stories" while the board part shows the Stories view, else the columns
 const SAFETY_MS = 15000;
 const AUTO_MS = 5000;
@@ -126,6 +128,8 @@ export default class Taskboard extends View {
     this.comms = []; // strip: Agent_Comms files for the owner nobody handled yet
     this.commsHold = 0; // strip: no messages round before this (ms)
     this.openStory = null; // board, Stories view: the open folder (story card id, or "none"); null = all folders
+    this.expanded = new Set(); // board: ids of the cards opened to show all their facts
+    this.doneOpen = false; // board: the Done column lists every card, not only the newest few
     this.opening = null; // board: the task id whose Details click is opening (or starting) the web view
     if (checking()) { // draw the configured board from samples; run no programs, start no timers
       this.cfg = configFrom(SAMPLE_CFG);
@@ -601,20 +605,21 @@ export default class Taskboard extends View {
     const who = assignee(t);
     const agent = who ? agents.find((a) => a.address === who) : null;
     const busy = this.busy[t.id];
-    const facts = [];
+    const facts = []; // chips, always shown
+    const more = []; // compact card (TASK-108): priority, AC, blocked-by, review state show after a click on the card
     const g = groups?.get(t.id);
     if (g) facts.push(this.storyChip(t, g));
     if (noJira(t, this.themes, groups)) facts.push(div().flex_none().px(5).rounded(3).bg("#3b2a14").border(1).border_color("#e0a15a").font_family(MONO).text_size(10).text_color("#e0a15a").child("no Jira"));
-    if (t.priority) facts.push(h_flex().gap(4).items_center().child(dot(PRIO_COLOR[t.priority] ?? C.dim, 6)).child(mono(10, C.muted, t.priority)));
-    if (t.acceptanceCriteriaCount) facts.push(mono(10, t.acceptanceCriteriaCompleted === t.acceptanceCriteriaCount ? C.working : C.muted, `AC ${t.acceptanceCriteriaCompleted}/${t.acceptanceCriteriaCount}`));
-    if (t.isReady === false) facts.push(mono(10, C.red, `blocked by ${(t.dependencies ?? []).join(", ")}`));
+    if (t.priority) more.push(h_flex().gap(4).items_center().child(dot(PRIO_COLOR[t.priority] ?? C.dim, 6)).child(mono(10, C.muted, t.priority)));
+    if (t.acceptanceCriteriaCount) more.push(mono(10, t.acceptanceCriteriaCompleted === t.acceptanceCriteriaCount ? C.working : C.muted, `AC ${t.acceptanceCriteriaCompleted}/${t.acceptanceCriteriaCount}`));
+    if (t.isReady === false) more.push(mono(10, C.red, `blocked by ${(t.dependencies ?? []).join(", ")}`));
     const LABEL_LOOK = { rework: ["#3b1d24", C.red], "nice-to-have": ["#152a40", "#6fb3f2"], "agent-comms": [C.mgrBg, C.mgr] }; // nice-to-have: filed by an agent, waits for the owner
     for (const l of t.labels ?? []) {
       if (isRunLabel(l)) { facts.push(this.runChip(t, l)); continue; }
       const [lb, lf] = LABEL_LOOK[l] ?? [C.raised, C.soft];
       facts.push(div().px(5).rounded(3).bg(lb).font_family(SANS).text_size(10).text_color(lf).child(l));
     }
-    if (is("agent_review")) facts.push(mono(10, C.rev, reviewing?.id === t.id ? "reviewer reviewing…" : reviewer(agents) ? "queued for the reviewer" : "no reviewer: give an agent the role"));
+    if (is("agent_review")) more.push(mono(10, C.rev, reviewing?.id === t.id ? "reviewer reviewing…" : reviewer(agents) ? "queued for the reviewer" : "no reviewer: give an agent the role"));
 
     const note = reviewNote(cfg, t.id);
     const actions = [];
@@ -641,6 +646,7 @@ export default class Taskboard extends View {
     if (agent && (is("in_progress") || is("waiting"))) actions.push(this.btn(`go-${t.id}`, "Go to agent", "plain", () => this.goTo(agent.address)));
     actions.push(this.btn(`dt-${t.id}`, this.opening === t.id ? "Details…" : "Details", "plain", (cx) => this.details(cx, t)));
 
+    const open = this.expanded.has(t.id);
     const bg = is("waiting") ? C.waitBg : is("owner_review") ? C.ownerBg : C.card;
     const stripe = g ? storyColor(g.key ?? g.story).fg : null;
     return h_flex().id(`card-${t.id}`).w_full().flex_none().rounded(6).overflow_hidden()
@@ -656,7 +662,28 @@ export default class Taskboard extends View {
           .when(agent?.status === "blocked", (e) => e.child(mono(10, C.blocked, "asks you"))))))
       .child(div().font_family(SANS).text_size(13).text_color(C.text).child(t.title))
       .when(facts.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).items_center().children(facts)))
-      .when(actions.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(actions))));
+      .when(open && more.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).items_center().children(more)))
+      .when(actions.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(open ? actions : actions.slice(0, 1)))))
+      .cursor_pointer()
+      .on_click((_e, cx) => { if (open) this.expanded.delete(t.id); else this.expanded.add(t.id); cx.notify(); });
+  }
+
+  // the theme chip row above the columns: All, one chip per theme in its colour with its open-card count, Unsorted;
+  // multi-select, kept in the shared key THEME_FILTER (themefilter.js). View only: hand-out and counts ignore it.
+  themeBar(selection, groups) {
+    if (!this.themes.length) return null;
+    const counts = openCounts(this.tasks, this.themes, groups, this.cfg.statuses.done);
+    const chip = (id, label, fg, bg, on, go) => div().id(id).flex_none().px(7).py(1).rounded(4).border(1)
+      .border_color(on ? fg : C.line).bg(on ? bg : "#00000000").font_family(MONO).text_size(10).text_color(on ? fg : C.muted)
+      .cursor_pointer().hover((st) => st.opacity(0.8)).on_click((_e, cx) => { go(); cx.notify(); }).child(label);
+    const toggle = (token) => setShared(THEME_FILTER, toggleTheme(selection, token));
+    const sum = [...counts.values()].reduce((a, b) => a + b, 0);
+    return h_flex().id("tb-theme-wrap").w_full().flex_none().gap(6).items_center()
+      .child(mono(10, C.dim, "THEMES"))
+      .child(h_flex().id("tb-theme").flex_1().min_w(0).gap(6).items_center().overflow_x_scrollbar()
+        .child(chip("tf-all", `All (${sum})`, C.text, C.raised, !selection.length, () => setShared(THEME_FILTER, [])))
+        .children(this.themes.map((th) => chip(`tf-${th.key}`, `${th.title} (${counts.get(th.key) ?? 0})`, th.color, `${th.color}26`, selection.includes(th.key), () => toggle(th.key))))
+        .child(chip("tf-none", `Unsorted (${counts.get(UNSORTED_TOKEN) ?? 0})`, C.soft, C.raised, selection.includes(UNSORTED_TOKEN), () => toggle(UNSORTED_TOKEN))));
   }
 
   // the chip row above the columns: All, one chip per story card in its colour, No story; multi-select
@@ -687,11 +714,17 @@ export default class Taskboard extends View {
     const freeAgents = available(agents, this.cooling);
     const reviewing = shared(REVIEWING);
     const groups = ok ? storyGroups(this.tasks) : new Map();
-    const selection = ok ? cleanSelection(shared(FILTER), this.tasks) : [];
-    const shown = ok ? filterTasks(this.tasks, selection, groups) : [];
+    // theme filter first (themefilter.js), then the story filter; the story chips only count while their row shows
+    const themeSel = ok ? cleanThemeSelection(shared(THEME_FILTER), this.themes) : [];
+    const storyRow = showStoryRow(themeSel, this.themes);
+    const selection = ok && storyRow ? cleanSelection(shared(FILTER), this.tasks) : [];
+    const shown = ok ? filterTasks(filterByTheme(this.tasks, themeSel, this.themes, groups), selection, groups) : [];
     const column = ([key, status, label]) => {
-      const list = sortTasks(shown.filter((t) => t.status === status), key);
-      const total = selection.length ? list.length : this.count(key);
+      const all = sortTasks(shown.filter((t) => t.status === status), key, Infinity);
+      const win = key === "done" ? doneWindow(all, this.cfg.doneShown, this.doneOpen) : { shown: all, total: all.length, hidden: 0, collapsible: false };
+      const list = win.shown;
+      const total = win.total;
+      const secTotal = new Map(sections(all, this.themes, groups).map((x) => [x.theme?.key ?? null, x.tasks.length]));
       return v_flex().id(`col-${key}`).flex_1().min_w(0).min_h(0).gap(8)
         .child(h_flex().w_full().h(22).flex_none().gap(7).items_center()
           .child(dot(COL_COLOR[key]))
@@ -702,9 +735,13 @@ export default class Taskboard extends View {
           .children(sections(list, this.themes, groups).flatMap((sec) => [
             ...(sec.theme ? [h_flex().w_full().flex_none().gap(6).items_center().pt(2)
               .child(dot(sec.theme.color, 6)).child(mono(10, sec.theme.color, sec.theme.title.toUpperCase()))
-              .child(mono(10, C.dim, String(sec.tasks.length)))] : []),
+              .child(mono(10, C.dim, secTotal.get(sec.theme.key) > sec.tasks.length ? `${sec.tasks.length} of ${secTotal.get(sec.theme.key)}` : String(sec.tasks.length)))] : []),
             ...sec.tasks.map((t) => this.card(t, agents, reviewing, groups)),
           ]))
+          .when(win.collapsible, (el) => el.child(div().id("done-toggle").w_full().flex_none().py(4).flex().justify_center().cursor_pointer()
+            .hover((st) => st.opacity(0.8)).font_family(MONO).text_size(11).text_color(C.accent)
+            .on_click((_e, cx) => { this.doneOpen = !this.doneOpen; cx.notify(); })
+            .child(this.doneOpen ? `▴ only the newest ${this.cfg.doneShown}` : `▾ show all ${win.total} (${win.hidden} more)`)))
           .when(!list.length, (el) => el.child(div().py(14).w_full().flex().justify_center().font_family(SANS).text_size(12).text_color(C.dim)
             .child(key === "ready" ? "Move tasks here for agents." : "—"))));
     };
@@ -719,7 +756,8 @@ export default class Taskboard extends View {
           (cx) => cx.spawn(async (cx) => { await this.handOut(cx); }), !freeTasks.length || !freeAgents.length)))
       .when(!!this.problem, (el) => el.child(mono(11, C.red, `backlog: ${this.problem}`)))
       .when(!!this.note && Date.now() - this.note.at < 20000, (el) => el.child(mono(11, this.note.bad ? C.red : C.working, this.note.text)))
-      .when(ok, (el) => { const bar = this.filterBar(selection, groups); return bar ? el.child(bar) : el; })
+      .when(ok, (el) => { const bar = this.themeBar(themeSel, groups); return bar ? el.child(bar) : el; })
+      .when(ok && storyRow, (el) => { const bar = this.filterBar(selection, groups); return bar ? el.child(bar) : el; })
       // a plain flex row: h_flex centres its children, which would shrink each column to its header
       .child(div().w_full().flex_1().min_h(0).flex().flex_row().gap(10).children(ok ? columns(this.cfg).map(column) : []));
   }
@@ -776,7 +814,7 @@ export default class Taskboard extends View {
     // "No story" holds the whole history: only the newest Done cards there, like the Done column
     const open = f.members.filter((m) => m.task.status !== doneName);
     const done = f.members.filter((m) => m.task.status === doneName);
-    const shown = none ? open.concat(sortTasks(done.map((m) => m.task), "done").map((task) => ({ task, how: null }))) : f.members;
+    const shown = none ? open.concat(sortTasks(done.map((m) => m.task), "done", this.cfg.doneShown).map((task) => ({ task, how: null }))) : f.members;
     const hidden = f.members.length - shown.length;
     return v_flex().w_full().flex_1().min_h(0).gap(8)
       .child(h_flex().w_full().flex_none().gap(10).items_center()
