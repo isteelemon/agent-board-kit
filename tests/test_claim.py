@@ -20,7 +20,7 @@ from pathlib import Path
 KIT = Path(__file__).resolve().parent.parent
 CLAIM = KIT / "board" / "tools" / "claim.py"
 STATUSES = ["To Do", "Ready for Agent", "In Progress", "Agent Review", "Alex Review", "Waiting", "Done"]
-READY, WORKING = "Ready for Agent", "In Progress"
+READY, WORKING, WAITING = "Ready for Agent", "In Progress", "Waiting"
 
 FAKE_HC = '''import json, os, sys
 args = sys.argv[1:]
@@ -352,6 +352,46 @@ class ClaimModelTests(unittest.TestCase):
         self.assertEqual(self.claim("--agent", "w2").returncode, 3)
         self.assertEqual(sorted(lab for lab in self.get(tid)["labels"] if lab.startswith("released-")),
                          ["released-w1", "released-w2"])
+
+    # ---- park (TASK-94) --------------------------------------------------------------------------------------
+
+    def test_park_clears_assignee_keeps_waiting(self):
+        tid = self.task("needs Finn", status=WAITING, assignee="w1")
+        r = self.claim("--agent", "w1", "--park", tid)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(tid, r.stdout)
+        t = self.get(tid)
+        self.assertEqual((t["status"], t.get("assignees") or []), (WAITING, []))
+        self.assertIn(f"Parked by @w1 on", self.bl("task", "view", tid.lower(), "--plain"))
+
+    def test_park_refuses_wrong_status(self):
+        tid = self.task("not waiting", status=READY)
+        r = self.claim("--agent", "w1", "--park", tid)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        t = self.get(tid)
+        self.assertEqual(t["status"], READY)
+
+    def test_park_refuses_another_agents_task(self):
+        tid = self.task("someone else's", status=WAITING, assignee="w2")
+        r = self.claim("--agent", "w1", "--park", tid)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        t = self.get(tid)
+        self.assertEqual((t["status"], t.get("assignees")), (WAITING, ["@w2"]))
+
+    def test_park_needs_agent(self):
+        tid = self.task("needs Finn", status=WAITING, assignee="w1")
+        r = self.claim("--park", tid)  # no --agent, no $HC_TERMINAL_ID
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        t = self.get(tid)
+        self.assertEqual((t["status"], t.get("assignees")), (WAITING, ["@w1"]))
+
+    def test_park_then_hand_out_gives_the_next_task(self):
+        waiting = self.task("needs Finn", status=WAITING, assignee="w1")
+        next_one = self.task("plain")
+        self.terminals({"w1": {"pickup": "yes"}})
+        self.claim("--agent", "w1", "--park", waiting)
+        self.assert_claimed(self.claim("--agent", "w1"), next_one, "sonnet", "default")
+        self.assertEqual(self.get(waiting)["status"], WAITING)
 
 
 if __name__ == "__main__":
