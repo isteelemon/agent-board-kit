@@ -33,13 +33,15 @@ to the ready column on the herdr board clears the released-* labels.
 Board, backlog exe and column names come from ~/.agent-board/config.json ($AGENT_BOARD_CONFIG overrides); herdr
 labels are read with `hc get` (hc_exe in the config, else hc on PATH; without hc the labels count as unset).
 Exit codes: 0 claimed (prints the task), 3 nothing to claim, 2 not configured, 1 error.
-Stdlib only, Python 3.12.
+Stdlib only, Python 3.12. The theme and story rule (load_themes, theme_of, theme_rank, story_groups, is_story)
+lives in theme_rule.py next to this file (TASK-89), shared with vault_sync.py: `-I` keeps a script's own folder
+off sys.path, so it is added by hand before the import, the one exception to "stdlib only, no shared module" in
+load_config() below.
 """
 import argparse
 import contextlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -47,10 +49,12 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import theme_rule  # noqa: E402 - needs sys.path set first (see module docstring)
+
 DEFAULT_STATUSES = {"todo": "To Do", "ready": "Ready for Agent", "in_progress": "In Progress",
                     "agent_review": "Agent Review", "owner_review": None, "waiting": "Waiting", "done": "Done"}
 PRIORITY = {"high": 0, "medium": 1, "low": 2}
-STORY_LABEL = "jira"  # story cards imported from Jira (import_jira_csv.py): parents, never worked by an agent
 STALE_LOCK_S = 60
 WAIT_LOCK_S = 20
 MODELS = ("sonnet", "opus", "haiku")
@@ -225,19 +229,25 @@ def task_number(t: dict) -> tuple:
     return tuple(int(x) for x in parts) if all(x.isdigit() for x in parts) else (float("inf"),)
 
 
-def is_story(t: dict) -> bool:
-    return STORY_LABEL in [str(label).lower() for label in (t.get("labels") or [])]
-
-
 def released_by(t: dict, agent: str) -> bool:
     """True when <agent> gave this task back (label released-<agent>)."""
     return bool(agent) and f"{RELEASED_LABEL}{agent}".lower() in [str(lab).lower() for lab in (t.get("labels") or [])]
 
 
+# The grouping and theme rule (is_story, story_groups, load_themes, theme_of, theme_rank) lives in theme_rule.py
+# (TASK-89), shared with vault_sync.py; both are the Python twin of herdr/mods/taskboard/stories.js and
+# themes.js (TASK-79/80), tested against tests/theme-cases.json.
+is_story = theme_rule.is_story
+story_groups = theme_rule.story_groups
+load_themes = theme_rule.load_themes
+theme_of = theme_rule.theme_of
+theme_rank = theme_rule.theme_rank
+
+
 def ready_tasks() -> list[dict]:
     tasks = json.loads(backlog("task", "list", "-s", READY, "--json")).get("tasks", [])
     themes = load_themes(BOARD)
-    groups = story_groups({t["id"]: t for t in json.loads(backlog("task", "list", "--json")).get("tasks", [])}) if themes else set()
+    groups = story_groups({t["id"]: t for t in json.loads(backlog("task", "list", "--json")).get("tasks", [])}) if themes else {}
     free = [t for t in tasks if not t.get("archived") and t.get("isReady", True) and not t.get("assignees")
             and not is_story(t)]  # the parent's status is not looked at: a Waiting story never blocks a sub-task
     return sorted(free, key=lambda t: (theme_rank(theme_of(t, themes, groups), themes),  # theme order, Unsorted first
@@ -245,62 +255,6 @@ def ready_tasks() -> list[dict]:
                                        PRIORITY.get((t.get("priority") or "").lower(), 3),
                                        t.get("ordinal") if t.get("ordinal") is not None else 1e12,
                                        task_number(t)))
-
-
-# --- story rule (Python twin of stories.js, same as vault_sync.py story_groups; needed for the theme rule)
-STORY_KEY_AT_START = re.compile(r"^\s*([A-Z][A-Z0-9_]*-\d+)\b", re.ASCII)
-
-
-def story_groups(tasks: dict[str, dict]) -> set[str]:
-    """Ids of the cards that belong to a story (sub-task of a story card, or its key in the title)."""
-    stories = {tid for tid, t in tasks.items() if is_story(t)}
-    owner: set[str] = set()
-    for tid in stories:
-        m = STORY_KEY_AT_START.match(tasks[tid].get("title") or "")
-        if m:
-            owner.add(m.group(1))
-    pattern = (re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(owner, key=len, reverse=True)) + r")\b",
-                          re.ASCII) if owner else None)
-    return {tid for tid, t in tasks.items() if tid not in stories
-            and (t.get("parentTaskId") in stories or (pattern and pattern.search(t.get("title") or "")))}
-
-# --- themes (TASK-80)
-# Python twin of herdr/mods/taskboard/themes.js (TASK-80); both pass tests/theme-cases.json. Keep them in step.
-THEME_PREFIX = "theme-"
-
-
-def load_themes(board: Path) -> list[dict]:
-    """<board_dir>/themes.json -> [{key, title, stories}] top to bottom; missing or broken file = no themes."""
-    try:
-        data = json.loads((board / "themes.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return []
-    themes, seen = [], set()
-    for t in data.get("themes") or [] if isinstance(data, dict) else []:
-        key = t.get("key").strip().lower() if isinstance(t, dict) and isinstance(t.get("key"), str) else ""
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        title = t.get("title")
-        themes.append({"key": key, "title": title.strip() if isinstance(title, str) and title.strip() else key,
-                       "stories": t.get("stories") is True})
-    return themes
-
-
-def theme_of(t: dict, themes: list[dict], groups: dict) -> str | None:
-    """The theme key of a card, or None (Unsorted). groups: story_groups(...) ids."""
-    labels = {str(label).lower() for label in t.get("labels") or []}
-    for th in themes:
-        if THEME_PREFIX + th["key"] in labels:
-            return th["key"]
-    if is_story(t) or t.get("id") in groups:
-        return next((th["key"] for th in themes if th["stories"]), None)
-    return None
-
-
-def theme_rank(key: str | None, themes: list[dict]) -> int:
-    """Unsorted -1, then the theme's position."""
-    return -1 if key is None else next(i for i, th in enumerate(themes) if th["key"] == key)
 
 
 class Lock:
