@@ -18,6 +18,11 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const isStory = (t) => (t?.labels ?? []).some((l) => String(l).toLowerCase() === STORY_LABEL);
 export const storyKey = (t) => KEY_AT_START.exec(String(t?.title ?? ""))?.[1] ?? null;
 
+// Story cards stay in the Waiting column by design (import_jira_csv.py sets every imported card to it), so they are
+// not work waiting on the owner: the strip's "waiting on you" pill, the shared counts and the taskbar badge count
+// only non-story cards in Waiting. The Waiting column itself still lists every card (TASK-49).
+export const waitingCount = (tasks, waitingStatus) => (tasks ?? []).filter((t) => t?.status === waitingStatus && !isStory(t)).length;
+
 // TASK-13 < TASK-13.1 < TASK-13.2 < TASK-14 (numeric parts, not text)
 export function compareIds(a, b) {
   const pa = String(a).match(/\d+/g)?.map(Number) ?? [];
