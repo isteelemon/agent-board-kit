@@ -668,14 +668,16 @@ export default class Taskboard extends View {
       .cursor_pointer().hover((st) => st.opacity(0.8)).on_click((_e, cx) => { go(); cx.notify(); }).child(label);
     const toggle = (token) => setShared(FILTER, toggleToken(selection, token));
     const none = this.tasks.filter((t) => !isStory(t) && !groups.has(t.id)).length;
-    return h_flex().id("tb-filter").w_full().flex_none().gap(6).items_center().overflow_x_scrollbar()
+    // like the agent row: the scroll row sits inside a flex_none wrapper, else it takes the free height and the columns get none
+    return h_flex().id("tb-filter-wrap").w_full().flex_none().gap(6).items_center()
       .child(mono(10, C.dim, "STORIES"))
-      .child(chip("sf-all", "All", C.text, C.raised, !selection.length, () => setShared(FILTER, [])))
-      .children(stories.map((s) => {
-        const col = storyColor(storyKey(s) ?? s.id);
-        return chip(`sf-${s.id}`, `▤ ${storyKey(s) ?? s.id}`, col.fg, col.bg, selection.includes(s.id), () => toggle(s.id));
-      }))
-      .child(chip("sf-none", `No story (${none})`, C.soft, C.raised, selection.includes(NO_STORY), () => toggle(NO_STORY)));
+      .child(h_flex().id("tb-filter").flex_1().min_w(0).gap(6).items_center().overflow_x_scrollbar()
+        .child(chip("sf-all", "All", C.text, C.raised, !selection.length, () => setShared(FILTER, [])))
+        .children(stories.map((s) => {
+          const col = storyColor(storyKey(s) ?? s.id);
+          return chip(`sf-${s.id}`, `▤ ${storyKey(s) ?? s.id}`, col.fg, col.bg, selection.includes(s.id), () => toggle(s.id));
+        }))
+        .child(chip("sf-none", `No story (${none})`, C.soft, C.raised, selection.includes(NO_STORY), () => toggle(NO_STORY))));
   }
 
   board() {
