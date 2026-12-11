@@ -34,6 +34,7 @@ board/
   tools/vault_check.py
   tools/vault_sync.py
   tools/import_jira_csv.py
+  tools/jira_fetch.py         fetch open stories from the Jira API (token from the credential store), then import_jira_csv.py
   tools/usage_statusline.py   statusline command of board-started agents (section 14)
   templates/config.yml.tmpl
   templates/manager/MANAGER.md.tmpl
@@ -86,6 +87,9 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `backlog_exe` | path | the Backlog.md exe | `".../backlog/backlog.exe"` |
 | `jira_base_url` | string or null | Jira site root for `import_jira_csv.py` card links (`<url>/browse/<KEY>`); null = cards without a link | default `null`, e.g. `"https://example.atlassian.net"` |
 | `jira_project` | string or null | Jira project key; when set, `import_jira_csv.py` skips other projects' issues | default `null`, e.g. `"ABC"` |
+| `jira_jql` | string or null | JQL for `jira_fetch.py`; null = open Stories of `jira_project` assigned to the token owner | default `null` |
+| `jira_credential_host` | string | host name under which the Jira API token sits in the credential store (`git credential fill`); never the real Jira host | default `"jira-board.local"` |
+| `jira_csv_path` | path or null | CSV written by `jira_fetch.py` for `import_jira_csv.py` | default `<board_dir>/jira_stories.csv` |
 | `vault_dir` | path or null | Obsidian vault root; null = no vault | `null` |
 | `vault_backlog_folder` | string | folder in the vault for the board mirror | default `"Backlog"` |
 | `agent_comms_dir` | path or null | shared Agent_Comms folder; null = off | `null` |
