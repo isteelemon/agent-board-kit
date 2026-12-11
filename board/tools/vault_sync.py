@@ -10,7 +10,9 @@ Writes into <vault_dir>/<vault_backlog_folder>/:
   Tasks/<TASK-n> <title>.md   one mirrored note per task (overwritten, except the
                               "## Vault notes" section, which is kept)
   Backlog Log.md              every status change ever seen, newest first (generated)
-  Stories.md                  the board grouped by Jira story, plus "No story" (generated)
+  Stories.md                  the board grouped by Jira story, plus "No story" (generated);
+                              an archived story card keeps no section here, its members still
+                              link it (Tasks/ notes, frontmatter story:)
   Backlog.md                  dataview index; created once, never overwritten
 
 Stories: a card with label `jira` is a story card; its key is the KEY-nnnn at the start of its
@@ -395,7 +397,8 @@ def render_stories(tasks: dict[str, dict], groups: dict[str, tuple[str, str]], n
     by_story: dict[str, list[tuple[str, str]]] = {}
     for mid, (sid, how) in groups.items():
         by_story.setdefault(sid, []).append((mid, how))
-    for sid in sorted((tid for tid, t in tasks.items() if is_story(t)), key=id_sort_key):
+    for sid in sorted((tid for tid, t in tasks.items() if is_story(t) and not t.get("archived")),
+                      key=id_sort_key):
         story = tasks[sid]
         members = sorted(by_story.get(sid, []), key=lambda m: id_sort_key(m[0]))
         out += [f"## {story['title']}", "",
