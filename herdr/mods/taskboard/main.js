@@ -218,7 +218,7 @@ export default class Taskboard extends View {
   count(key) { return this.ok ? this.tasks.filter((t) => isIn(this.cfg, t, key)).length : 0; }
 
   share() {
-    const counts = { ready: this.tasks.filter((t) => isFree(this.cfg, t)).length, owner: this.count("owner_review"), waiting: this.count("waiting"), when: this.when, problem: this.problem };
+    const counts = { ready: this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)).length, owner: this.count("owner_review"), waiting: this.count("waiting"), when: this.when, problem: this.problem };
     if (JSON.stringify(counts) !== JSON.stringify(shared(COUNTS) ?? {})) setShared(COUNTS, counts);
   }
 
@@ -277,7 +277,7 @@ export default class Taskboard extends View {
     const free = available(agentList(this.cfg, this.tasks), this.cooling);
     if (!free.length) { this.say("No free worker in the pool. Click agents above the columns to add them.", true); cx.notify(); return false; }
     const named = taskId ? this.tasks.find((t) => t.id === taskId) : null;
-    const pick = taskId ? agentsFor(free, named)[0] : agentWithWork(free, this.tasks.filter((t) => isFree(this.cfg, t)));
+    const pick = taskId ? agentsFor(free, named)[0] : agentWithWork(free, this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)));
     if (!pick) { this.say(`Nothing in ${this.cfg.statuses.ready} for the free workers: they released what is there.`); cx.notify(); return false; }
     const agent = pick.address;
     const labels = pick.labels;
@@ -288,7 +288,7 @@ export default class Taskboard extends View {
     try {
       const got = await claim(this.cfg, agent, taskId);
       if (!got.ok) {
-        this.say(got.code === 3 ? (taskId ? `${taskId} is no longer free.` : `Nothing free in ${this.cfg.statuses.ready}.`) : `claim failed: ${got.line}`, got.code !== 3);
+        this.say(got.code === 3 ? (got.line || (taskId ? `${taskId} is no longer free.` : `Nothing free in ${this.cfg.statuses.ready}.`)) : `claim failed: ${got.line}`, got.code !== 3);
       } else {
         const run = got.run ?? runFor(this.tasks.find((t) => t.id === got.id), labels);
         this.say(`${got.id} → @${agent}: starting ${runTag(run)}…`);
@@ -323,7 +323,7 @@ export default class Taskboard extends View {
         await this.followRounds(cx);
         await this.startRounds(cx);
         // only when a free worker may get a free task: a task its releaser can't get waits for another worker
-        if (agentWithWork(available(agentList(this.cfg, this.tasks), this.cooling), this.tasks.filter((t) => isFree(this.cfg, t)))) await this.handOut(cx);
+        if (agentWithWork(available(agentList(this.cfg, this.tasks), this.cooling), this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)))) await this.handOut(cx);
       } catch (e) {
         this.say(`manager: ${e.message ?? e}`, true);
       } finally {
@@ -501,7 +501,7 @@ export default class Taskboard extends View {
   strip() {
     const ok = this.ok;
     const counts = shared(COUNTS) ?? {};
-    const ready = counts.ready ?? (ok ? this.tasks.filter((t) => isFree(this.cfg, t)).length : 0);
+    const ready = counts.ready ?? (ok ? this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)).length : 0);
     const owner = counts.owner ?? this.count("owner_review");
     const waiting = counts.waiting ?? this.count("waiting");
     const active = this.stageActive();
@@ -621,7 +621,7 @@ export default class Taskboard extends View {
     if (busy) actions.push(mono(11, C.muted, "…"));
     else if (is("todo")) actions.push(this.btn(`rd-${t.id}`, `→ ${S.ready}`, "plain", (cx) => this.edit(cx, t, "ready", clearMarks(t))));
     else if (is("ready")) {
-      actions.push(this.btn(`ho-${t.id}`, "Hand out", "go", (cx) => cx.spawn(async (cx) => { await this.handOut(cx, t.id); }), !isFree(cfg, t)));
+      actions.push(this.btn(`ho-${t.id}`, "Hand out", "go", (cx) => cx.spawn(async (cx) => { await this.handOut(cx, t.id); }), !isFree(cfg, t, this.tasks)));
       actions.push(this.btn(`td-${t.id}`, `← ${S.todo}`, "plain", (cx) => this.edit(cx, t, "todo")));
     } else if (is("owner_review") && (t.labels ?? []).includes("agent-comms")) {
       actions.push(this.btn(`ok-${t.id}`, "Seen ✓", "ok", (cx) => this.edit(cx, t, "done", ["--append-notes", `Seen by ${owner} on ${stamp()}.`])));
@@ -681,7 +681,7 @@ export default class Taskboard extends View {
   board() {
     const ok = this.ok;
     const agents = ok ? agentList(this.cfg, this.tasks) : [];
-    const freeTasks = ok ? this.tasks.filter((t) => isFree(this.cfg, t)) : [];
+    const freeTasks = ok ? this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)) : [];
     const freeAgents = available(agents, this.cooling);
     const reviewing = shared(REVIEWING);
     const groups = ok ? storyGroups(this.tasks) : new Map();
