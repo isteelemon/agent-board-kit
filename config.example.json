@@ -13,6 +13,7 @@
   "agent_comms_project_dirs": null,
   "obsidian_exe": null,
   "browser_port": 6420,
+  "done_shown": 12,
   "usage_clock": true,
   "hc_exe": null,
   "deny_words_file": "~/.agent-board/deny-words.txt",
