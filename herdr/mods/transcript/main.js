@@ -1,31 +1,21 @@
-// Markdown view of a Claude Code agent: its session transcript rendered as a
-// chat (prompts, markdown answers, tool calls with results), with a message
-// box that types into the agent's terminal through `hc send`.
+// Chat view of a board agent: the Claude Code session of the terminal labelled pickup=<role> rendered as a
+// chat (prompts, markdown answers, tool calls with results), with a message box that types into the agent's
+// terminal through `hc send`, Stop (esc), the permission dialog's options as buttons, and "Terminal".
 //
-// Two roles, one folder:
-// - launcher: `mod.open:transcript` (ctrl-shift-m). Opens the view beside the
-//   focused agent and zooms it, or flips between the view and its terminal.
-// - view: a pane with props { terminal }.
-// - follower: a layout block with props { follow: "<pickup role>", switch?: { stack, child, label } } shows
-//   the agent whose terminal has label pickup=<role> and moves along when the role moves (office-board:
-//   the manager's Chat in the stack `manager-pin`, beside mods/manager-pin's Answers). No pane bookkeeping;
-//   `switch` adds a bar button that selects another child of a layout stack.
+// A layout block with props { follow: "<pickup role>" } (layouts/board.json: the manager chat on the right).
+// It moves along when the role moves to another terminal. Since TASK-113 there is no pane view of any agent
+// (the old ctrl-shift-m launcher) and no Answers switch: this is the manager chat only.
 // Needs no local.json: it holds no user values (the role label is the board's, ~/.claude is Claude Code's).
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextareaState, Textarea, TextView } from "gpui-base";
 import { readFile } from "fs/promises";
-import {
-  props, run, hc, home, readTextFile, checking, theme, panes, terminals, focused,
-  shared, setShared, closeOverlay, watchFolder,
-} from "herdr";
+import { props, run, hc, home, readTextFile, checking, theme, panes, terminals, watchFolder } from "herdr";
 import {
   newTranscript, feed, toolSummary, toolLabel, toolDetail, resultSummary,
   todoMarkdown, readDialog,
 } from "./parse.js";
 
-const MAP = "transcript.panes"; // terminal -> its view's pane
-const PENDING = "transcript.pending"; // terminal whose new view should zoom itself
 const PAGE = 120;
 
 // One of each kind of record, for `herdr-app check`.
@@ -56,18 +46,6 @@ const ROLES = {
   pool: { name: "Pool", fill: "#2a2214", edge: "#e0a15a" },
 };
 
-// pickup label of a terminal (read on every render, so a role change recolours the band), or null.
-function roleOf(terminal) {
-  if (!terminal) return null;
-  const t = terminals().find((x) => String(x.address ?? x.id) === String(terminal));
-  const l = t?.labels;
-  if (!l) return null;
-  const v = Array.isArray(l)
-    ? l.map((s) => String(s).split("=")).find(([k]) => k === "pickup")?.slice(1).join("=")
-    : l.pickup;
-  return ROLES[v] ? v : null;
-}
-
 // Address of the terminal labelled pickup=<role> (the board's roles), or null.
 function followed(role) {
   const labelsOf = (x) => {
@@ -92,45 +70,14 @@ function zoomTo(pane) {
   run("pane.focus", { pane });
 }
 
-function launch() {
-  const f = focused();
-  const all = panes();
-  const map = shared(MAP) || {};
-  const here = all.find((p) => p.pane === f?.pane);
-  if (here?.mod === "transcript") {
-    const term = Object.keys(map).find((k) => map[k] === here.pane);
-    const tp = term && all.find((p) => p.terminal === term);
-    if (tp) zoomTo(tp.pane);
-    return;
-  }
-  if (!f?.terminal || !f?.pane) return;
-  const existing = map[f.terminal] && all.find((p) => p.pane === map[f.terminal] && p.mod === "transcript");
-  if (existing) {
-    zoomTo(existing.pane);
-    return;
-  }
-  setShared(PENDING, f.terminal);
-  run("pane.split", { pane: f.pane, direction: "right", mod: "transcript", props: { terminal: f.terminal } });
-}
-
 export default class Transcript extends View {
   init(arg, cx) {
     const given = props() || arg || {};
     this.follow = given.follow || null;
-    this.switcher = given.switch || null;
     this.resolvedAt = 0;
     // `herdr-app check` renders the view against a sample session instead.
-    this.terminal = given.terminal || (checking() ? "check" : null) || (this.follow ? followed(this.follow) : null);
-    if (!this.terminal && !this.follow) {
-      // Launcher only when opened as an overlay (mod.open); a pane copy that
-      // lost its props must never split again.
-      this.stray = !given.overlay;
-      if (given.overlay) {
-        if (!checking()) launch();
-        closeOverlay(given.overlay);
-      }
-      return;
-    }
+    this.terminal = checking() ? "check" : this.follow ? followed(this.follow) : null;
+    if (!this.follow && !checking()) return; // no role to follow: render() says so
     this.tx = newTranscript();
     this.path = null;
     this.error = null;
@@ -173,13 +120,11 @@ export default class Transcript extends View {
 
   // Who am I, which session, is a dialog up.
   tick(cx) {
-    if (this.follow) {
-      this.switchTo(followed(this.follow));
-      if (!this.terminal) { cx.notify(); return; }
-    } else this.register();
+    this.switchTo(followed(this.follow));
+    if (!this.terminal) { cx.notify(); return; }
     cx.spawn(async (cx2) => {
-      // A follower looks the session up every 10 s once found (a /clear starts a new one), not every 2 s.
-      if (!this.follow || !this.path || Date.now() - this.resolvedAt >= 10000) {
+      // The session is looked up every 10 s once found (a /clear or restart starts a new one), not every 2 s.
+      if (!this.path || Date.now() - this.resolvedAt >= 10000) {
         this.resolvedAt = Date.now();
         await this.resolve(cx2);
       }
@@ -191,29 +136,6 @@ export default class Transcript extends View {
       } else this.dialog = null;
       cx2.notify();
     });
-  }
-
-  // Record this view's pane in the shared map (the launcher toggles with it),
-  // and zoom once if the launcher just made it.
-  register() {
-    const all = panes();
-    const map = shared(MAP) || {};
-    const tp = all.find((p) => p.terminal === this.terminal);
-    let mine = map[this.terminal] && all.find((p) => p.pane === map[this.terminal] && p.mod === "transcript");
-    if (!mine && tp) {
-      const taken = new Set(Object.entries(map).filter(([k]) => k !== this.terminal).map(([, v]) => v));
-      const free = all.filter((p) => p.mod === "transcript" && p.tab === tp.tab && !taken.has(p.pane));
-      mine = free.length === 1 ? free[0] : free.find((p) => p.focused);
-      if (mine) {
-        setShared(MAP, { ...map, [this.terminal]: mine.pane });
-        run("pane.rename", { pane: mine.pane, name: "Markdown view" });
-      }
-    }
-    this.pane = mine ? mine.pane : null;
-    if (this.pane && shared(PENDING) === this.terminal) {
-      setShared(PENDING, null);
-      zoomTo(this.pane);
-    }
   }
 
   // terminal -> claude pid -> ~/.claude/sessions/<pid>.json -> transcript.
@@ -330,17 +252,13 @@ export default class Transcript extends View {
   // ---- drawing ------------------------------------------------------------
 
   render(cx) {
-    if (!this.terminal && this.follow) {
+    if (!this.terminal) {
       const t = theme();
+      const why = this.follow ? `No ${this.follow} yet. Give an agent the ${this.follow} role on the board.`
+        : "No role to follow: the layout block needs props { follow: \"manager\" }.";
       return v_flex().id("tr-root").size_full().bg(t.background).text_color(t.foreground).text_size(13)
         .child(this.bar(t, null))
-        .child(div().px(18).py(12).text_size(12).text_color(t.muted)
-          .child(`No ${this.follow} yet. Give an agent the ${this.follow} role on the board.`));
-    }
-    if (!this.terminal) {
-      if (!this.stray) return div();
-      return div().size_full().p(12).text_size(12).text_color(theme().muted)
-        .child("Markdown view without an agent. Close this pane and open it from an agent with Ctrl+Shift+M.");
+        .child(div().px(18).py(12).text_size(12).text_color(t.muted).child(why));
     }
     const t = theme();
     const status = this.status();
@@ -364,8 +282,7 @@ export default class Transcript extends View {
     const color = { working: t.working, blocked: t.blocked, done: t.done, idle: t.idle }[status] || t.dim;
     const label = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[status] || (status || "");
     const who = this.follow ? `${this.follow[0].toUpperCase()}${this.follow.slice(1)}${this.terminal ? ` @${this.terminal}` : ""}` : "";
-    const sw = this.switcher;
-    const role = ROLES[this.follow || roleOf(this.terminal)] || null;
+    const role = ROLES[this.follow] || null;
     return h_flex().h(30).flex_none().px(12).gap(8).items_center()
       .border_b(role ? 2 : 1).border_color(role ? role.edge : t.border).bg(role ? role.fill : t.chrome)
       .child(div().w(8).h(8).rounded(4).bg(color))
@@ -378,9 +295,7 @@ export default class Transcript extends View {
       .when(!!this.terminal, (el) => el.child(this.button("tr-term", "Terminal", t, () => {
         const tp = panes().find((p) => p.terminal === this.terminal);
         if (tp) zoomTo(tp.pane);
-      })))
-      .when(!!sw?.stack && !!sw?.child, (el) => el.child(this.button("tr-switch", sw.label || "Back", t,
-        () => run("layout.select", { stack: sw.stack, child: sw.child }))));
+      })));
   }
 
   button(id, label, t, onClick, strong) {

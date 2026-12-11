@@ -1,8 +1,8 @@
-// Taskboard: the owner's Backlog.md board inside the office layout, with workers, a reviewer and a manager.
+// Taskboard: the owner's Backlog.md board (layout `board`), with workers, a reviewer and a manager.
 // The reviewer does every Agent Review round (manager/REVIEWER.md). The manager only handles Agent_Comms
 // (tools/comms_peek.py says when, manager/COMMS.md says how) and otherwise stays the owner's partner, so a finished
 // task no longer clears its context. Pool workers never see messages. Two parts, by props().part:
-//   "strip"  the slim bar over the office floor: Office / Board switch, what waits for the owner, reviewer and
+//   "strip"  the slim bar over the board: Board / Stories switch, what waits for the owner, reviewer and
 //            manager, and the Manager switch. Always shown, so it runs the automatic side while Manager is on:
 //              - hands out free Ready tasks to free pool workers (claim.py, then a restart of the worker's Claude
 //                with the model and effort claim.py names, and a one-line prompt),
@@ -17,7 +17,7 @@
 //            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (Obsidian, only with a
 //            vault), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
 //            left stripe in the story colour; a chip row above the columns filters them by story (taskboard.storyFilter).
-//            With the strip's Stories tab (shared taskboard.view = "stories") the same part shows the Stories
+//            With the strip's Stories tab or ctrl-shift-j (shared taskboard.view = "stories") the same part shows the Stories
 //            view instead: one folder per story card (label jira) with its progress, plus "No story"; a click
 //            opens the folder's cards with their status, a back button returns (stories.js has the rule).
 //            Every card: Details opens it in the Backlog.md web view (description and AC only; status and
@@ -26,9 +26,8 @@
 // Without it both parts show "not configured" and run nothing.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { props, run, shared, setShared, layout, watchFolder, nextCommand, setBadge, agents, panes, checking } from "herdr";
+import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, checking } from "herdr";
 import { planNames } from "./names.js";
-import { planDoing } from "./doing.js";
 import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedText } from "./waiting.js";
 import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
@@ -58,12 +57,10 @@ const COL_COLOR = {
 const PRIO_COLOR = { high: C.red, medium: C.accent, low: C.dim };
 const MONO = "Geist Mono";
 const SANS = "Geist";
-const STAGE = "office-stage"; // the stack in layouts/office-board.json: children "office-floor" and "taskboard"
 const AUTO = "taskboard.auto"; // shared: Manager on (hand-out, reviews, messages)
 const COUNTS = "taskboard.counts"; // shared: what the board part read last
 const REVIEWING = "taskboard.reviewing"; // shared: {id, at} the task the reviewer reviews now
 const MESSAGING = "taskboard.messaging"; // shared: {at} while the manager handles Agent_Comms messages
-const DOING = "taskboard.doing"; // shared: {address: "TASK-n · keywords"} what each agent works on, for the office bubble (doing.js)
 const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the strip named after their task (names.js)
 const WAITING = "taskboard.waiting"; // shared: {task: {agent, since, nudged?}} Waiting tasks held by a non-manager agent (waiting.js)
 const WAIT_LIMIT = "taskboard.waitLimit"; // shared: minutes a worker may hold a Waiting task before the nudge
@@ -78,7 +75,6 @@ const GRACE_MS = 120000; // a reviewer or manager that never showed "working" co
 const COMMS_MS = 60000; // Agent_Comms is peeked this often (and when the folder changes)
 const COMMS_HOLD_MS = 30 * 60000; // a messages round that left its messages unseen isn't repeated for this long
 
-const findNode = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((f, c) => f ?? findNode(c, id), null);
 const mono = (size, color, text) => div().font_family(MONO).text_size(size).text_color(color).child(text);
 const dot = (color, size = 7) => div().w(size).h(size).flex_none().rounded(size).bg(color);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -106,9 +102,8 @@ const SAMPLE_TASKS = [
 ];
 // a cx.timer wait, for the steps of an agent's restart (data.js restartClaude)
 const sleeper = (cx) => (ms) => new Promise((done) => cx.timer.after(ms, () => done()));
-// after a restart (data.js restartClaude): a note when it ran without the usage clock's --settings
+// after a restart (data.js restartClaude): which app and model the agent runs now
 const startTag = (run, started) => (started?.app ? `${started.app}, own model` : runTag(run)); // TASK-91
-const usageNote = (started) => (started?.usageOff ? ` · usage clock off for this start: ${started.usageOff}` : "");
 const oldest = (list) => list.slice().sort((a, b) => String(a.updatedAt ?? a.createdAt).localeCompare(String(b.updatedAt ?? b.createdAt)))[0];
 
 export default class Taskboard extends View {
@@ -160,7 +155,7 @@ export default class Taskboard extends View {
     });
     cx.timer.every(1000, (cx) => {
       if (this.cfg?.ok && !this.reading && Date.now() - this.lastRead >= SAFETY_MS) this.refresh(cx);
-      cx.notify(); // agent statuses and the stack's active child come from Herdr: redraw to follow them
+      cx.notify(); // agent statuses come from Herdr: redraw to follow them
     });
     if (this.part === "strip") {
       // a reload forgets the rounds; the reviewer's and manager's rules make a resend harmless
@@ -226,7 +221,7 @@ export default class Taskboard extends View {
         this.lastRead = Date.now();
       }
       if (this.part === "board") this.share();
-      if (this.part === "strip") { this.badge(); if (!this.problem) { this.nameAgents(); this.shareDoing(); this.trackWaiting(); } }
+      if (this.part === "strip") { this.badge(); if (!this.problem) { this.nameAgents(); this.trackWaiting(); } }
       cx.notify();
       if (this.again) this.refresh(cx);
     });
@@ -263,13 +258,6 @@ export default class Taskboard extends View {
     }
   }
 
-  // strip only: what each agent works on (its in_progress task, the reviewer's or manager's round) for the office's
-  // task bubble. After every board read and whenever a round starts or ends.
-  shareDoing() {
-    if (this.problem || !this.ok) return;
-    const doing = planDoing(this.tasks, this.review, this.round, this.cfg.statuses.in_progress);
-    if (JSON.stringify(doing) !== JSON.stringify(shared(DOING) ?? {})) setShared(DOING, doing);
-  }
 
   // the Waiting limit in minutes: the strip's field (shared), else the config default
   waitLimit() { return effectiveLimit(shared(WAIT_LIMIT), this.cfg?.waitingLimit); }
@@ -340,9 +328,9 @@ export default class Taskboard extends View {
         this.say(`${got.id} → @${agent}: starting ${runTag(run)}…`);
         cx.notify();
         try {
-          const started = await sendRun(agent, run, workerPrompt(got.id, agent, this.cfg), sleeper(cx), this.cfg.usageSettings);
+          const started = await sendRun(agent, run, workerPrompt(got.id, agent, this.cfg), sleeper(cx));
           this.cooling[agent] = Date.now() + COOL_MS;
-          this.say(`${got.id} → @${agent} (${startTag(run, started)})${usageNote(started)}`);
+          this.say(`${got.id} → @${agent} (${startTag(run, started)})`);
           ok = true;
         } catch (e) {
           this.cooling[agent] = Date.now() + COOL_MS;
@@ -375,7 +363,6 @@ export default class Taskboard extends View {
         this.say(`manager: ${e.message ?? e}`, true);
       } finally {
         this.ticking = false;
-        this.shareDoing();
         cx.notify();
       }
     });
@@ -422,14 +409,14 @@ export default class Taskboard extends View {
     const run = reviewerRun(t, rv.labels); // always Opus (model-* label and chip ignored), effort as usual; no Opus cap for the reviewer
     let started;
     try {
-      started = await sendRun(rv.address, run, reviewerPrompt(t.id, assignee(t), this.cfg), sleeper(cx), this.cfg.usageSettings);
+      started = await sendRun(rv.address, run, reviewerPrompt(t.id, assignee(t), this.cfg), sleeper(cx));
     } catch (e) {
       this.cooling[rv.address] = Date.now() + COOL_MS; // not again on the next tick
       throw new Error(`couldn't start the reviewer for ${t.id}: ${e.message ?? e}`);
     }
     this.review = { id: t.id, at: Date.now(), agent: rv.address, seenWorking: false };
     setShared(REVIEWING, { id: t.id, at: Date.now() });
-    this.say(`${t.id} → reviewer @${rv.address} (${startTag(run, started)})${usageNote(started)}`);
+    this.say(`${t.id} → reviewer @${rv.address} (${startTag(run, started)})`);
     cx.notify();
   }
 
@@ -484,28 +471,25 @@ export default class Taskboard extends View {
 
   goTo(address) { run("agent.focus", { terminal: address }); }
 
-  show(child) { run("layout.select", { stack: STAGE, child }); }
-
   // the board part's two views: the status columns, or the Stories view (open: a folder to open there)
-  showBoard() { if (shared(VIEW) === "stories") setShared(VIEW, "columns"); this.show("taskboard"); }
+  storiesShown() { return shared(VIEW) === "stories"; }
+  showBoard() { if (this.storiesShown()) setShared(VIEW, "columns"); }
   showStories(open) {
     if (open !== undefined) this.openStory = open;
-    if (shared(VIEW) !== "stories") setShared(VIEW, "stories");
-    this.show("taskboard");
+    if (!this.storiesShown()) setShared(VIEW, "stories");
   }
-  storiesShown() { return this.stageActive() === "taskboard" && shared(VIEW) === "stories"; }
 
+  // Every part gets every command: a shared switch (view, Manager) is flipped by the strip only, else the
+  // two parts flip it twice and nothing changes (TASK-58). The board part keeps what needs its own state.
   command(c, cx) {
-    if (c === "board") this.showBoard();
-    else if (c === "stories") { if (this.storiesShown()) this.showBoard(); else this.showStories(); }
-    else if (c === "office") this.show("office-floor");
-    else if (c === "toggle") this.show(this.stageActive() === "taskboard" ? "office-floor" : "taskboard");
-    else if (c === "auto") { if (this.ok) setShared(AUTO, !shared(AUTO)); }
-    else if (c === "refresh" && this.ok) this.refresh(cx);
+    if (this.part === "strip") {
+      if (c === "board") this.showBoard();
+      else if (c === "stories" || c === "toggle") { if (this.storiesShown()) this.showBoard(); else this.showStories(); }
+      else if (c === "auto") { if (this.ok) setShared(AUTO, !shared(AUTO)); }
+    }
+    if (c === "refresh" && this.ok) this.refresh(cx);
     else if (c === "handout" && this.part === "board" && this.ok) cx.spawn(async (cx) => { await this.handOut(cx); });
   }
-
-  stageActive() { return findNode(layout(), STAGE)?.active ?? "office-floor"; }
 
   // ---- drawing ------------------------------------------------------------------------------------------------
 
@@ -551,7 +535,6 @@ export default class Taskboard extends View {
     const ready = counts.ready ?? (ok ? this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)).length : 0);
     const owner = counts.owner ?? this.count("owner_review");
     const waiting = counts.waiting ?? this.waiting();
-    const active = this.stageActive();
     const auto = Boolean(shared(AUTO));
     const list = ok ? agentList(this.cfg, this.tasks) : [];
     const pool = list.filter((a) => a.role === "pool");
@@ -571,11 +554,10 @@ export default class Taskboard extends View {
     const problem = this.problem ?? counts.problem;
     const pill = (n, text, color) => h_flex().gap(5).items_center().child(dot(color, 6)).child(mono(11, color, `${n} ${text}`));
     return this.noteLine(h_flex().id("tb-strip").size_full().px(8).gap(10).items_center().bg(C.strip).border_b(1).border_color(C.line)
-      .child(tab("office-floor", "◫ Office", active !== "taskboard", [], () => this.show("office-floor")))
-      .child(tab("taskboard", "▦ Board", active === "taskboard" && !stories,
+      .child(tab("taskboard", "▦ Board", !stories,
         ready ? [div().px(5).rounded(8).bg(C.accent).text_color("#1a1206").text_size(10).font_weight(700).child(`${ready} ready`)] : [],
         () => this.showBoard()))
-      .child(tab("stories", "▤ Stories", active === "taskboard" && stories, [], () => this.showStories()))
+      .child(tab("stories", "▤ Stories", stories, [], () => this.showStories()))
       .child(div().w(1).h(14).bg(C.line))
       .when(owner > 0, (el) => el.child(pill(owner, "for your review", C.blocked)))
       .when(waiting > 0, (el) => el.child(pill(waiting, "waiting on you", C.blocked)))
