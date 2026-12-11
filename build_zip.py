@@ -31,7 +31,7 @@ TOP_DIRS = ["docs", "herdr", "board", "claude"]
 EXCLUDE_NAMES = [
     "local.json", "config.json", "installed.json", ".claims.lock", "*.lock",
     "*.bak", "*.bak-*", "*.orig", "*.rej", "*.tmp", "*~", "*.swp",
-    "*.pyc", "*.zip", ".DS_Store", "Thumbs.db", "desktop.ini", ".env", ".env.*",
+    "gpui-kit.d.ts", "jsconfig.json", "*.pyc", "*.zip", ".DS_Store", "Thumbs.db", "desktop.ini", ".env", ".env.*",
 ]
 EXCLUDE_DIRS = [".git", "__pycache__", ".vscode", ".idea", ".vs", "node_modules", "dist", ".vault-sync",
                 ".herdr-locks", "backup*"]
