@@ -31,7 +31,7 @@ import { planNames } from "./names.js";
 import { planDoing } from "./doing.js";
 import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
-import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey } from "./stories.js";
+import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey, waitingCount } from "./stories.js";
 import { reviewerRun, REVIEWER_MODEL, runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
@@ -221,14 +221,17 @@ export default class Taskboard extends View {
 
   count(key) { return this.ok ? this.tasks.filter((t) => isIn(this.cfg, t, key)).length : 0; }
 
+  // Waiting, minus story cards: they stay in Waiting by design (import_jira_csv.py) and never need the owner (TASK-49)
+  waiting() { return this.ok ? waitingCount(this.tasks, this.cfg.statuses.waiting) : 0; }
+
   share() {
-    const counts = { ready: this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)).length, owner: this.count("owner_review"), waiting: this.count("waiting"), when: this.when, problem: this.problem };
+    const counts = { ready: this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)).length, owner: this.count("owner_review"), waiting: this.waiting(), when: this.when, problem: this.problem };
     if (JSON.stringify(counts) !== JSON.stringify(shared(COUNTS) ?? {})) setShared(COUNTS, counts);
   }
 
   // the taskbar badge: what waits for the owner
   badge() {
-    const n = this.count("owner_review") + this.count("waiting");
+    const n = this.count("owner_review") + this.waiting();
     if (n !== this.badged) { this.badged = n; setBadge(n ? String(n) : null); }
   }
 
@@ -507,7 +510,7 @@ export default class Taskboard extends View {
     const counts = shared(COUNTS) ?? {};
     const ready = counts.ready ?? (ok ? this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)).length : 0);
     const owner = counts.owner ?? this.count("owner_review");
-    const waiting = counts.waiting ?? this.count("waiting");
+    const waiting = counts.waiting ?? this.waiting();
     const active = this.stageActive();
     const auto = Boolean(shared(AUTO));
     const list = ok ? agentList(this.cfg, this.tasks) : [];

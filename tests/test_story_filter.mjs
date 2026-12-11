@@ -1,7 +1,7 @@
 // Tests the story colour and the columns filter (herdr/mods/taskboard/stories.js) on a temporary board of test cards.
 // Run: node tests/test_story_filter.mjs
 import assert from "node:assert/strict";
-import { storyColor, STORY_PALETTE, filterTasks, toggleToken, cleanSelection, NO_STORY } from "../herdr/mods/taskboard/stories.js";
+import { storyColor, STORY_PALETTE, filterTasks, toggleToken, cleanSelection, NO_STORY, waitingCount } from "../herdr/mods/taskboard/stories.js";
 
 const tasks = [
   { id: "TASK-1", title: "ABC-1: first story", labels: ["jira"], status: "To Do" },
@@ -38,4 +38,19 @@ assert.deepEqual(ids(filterTasks(tasks.filter((t) => t.id !== "TASK-1"), cleanSe
 // no story cards: the board looks as before
 const plain = tasks.filter((t) => !t.labels);
 assert.deepEqual(ids(filterTasks(plain, [])), ids(plain));
+
+// waiting count (TASK-49): story cards stay in Waiting by design and must not inflate it
+const waitingTasks = [
+  { id: "TASK-1", title: "ABC-1: a story", labels: ["jira"], status: "Waiting" },
+  { id: "TASK-2", title: "ABC-2: another story", labels: ["jira"], status: "Waiting" },
+  { id: "TASK-3", title: "needs the owner", status: "Waiting" },
+  { id: "TASK-4", title: "also needs the owner", status: "Waiting" },
+  { id: "TASK-5", title: "in progress", status: "In Progress" },
+];
+assert.equal(waitingCount(waitingTasks, "Waiting"), 2); // story cards left out, the two others count
+assert.equal(waitingCount(waitingTasks, "Alex Review"), 0); // wrong status name: none
+assert.equal(waitingCount(waitingTasks.filter((t) => !t.labels), "Waiting"), 2); // no story cards: looks as before
+assert.equal(waitingCount([], "Waiting"), 0);
+assert.equal(waitingCount(undefined, "Waiting"), 0);
+
 console.log("ok");

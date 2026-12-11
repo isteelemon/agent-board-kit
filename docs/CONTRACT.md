@@ -171,6 +171,10 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   member cards, on the `▤ KEY` chips (card chip and filter chip) and on the Stories-view folder. With no story
   cards the board looks as before. Test: `tests/test_story_filter.mjs` (Node, or `herdr-app check` on a
   scratch mod holding `stories.js` and the test body).
+- **Waiting count excludes story cards** (`stories.js` `waitingCount`, TASK-49): story cards stay in the Waiting
+  column by design (`import_jira_csv.py` imports them straight into it), so they are not work waiting on the
+  owner. The strip's "waiting on you" pill, the shared `taskboard.counts.waiting` and the taskbar badge count
+  only non-story cards in Waiting; the Waiting column itself still lists every card, story or not.
 - **Themes** (TASK-79): `<board_dir>/themes.json` = `{"themes": [{"key", "title", "color", "stories"?: true}]}`,
   top to bottom; no file or a broken one = no sections, the board looks as before (the kit ships none: themes are
   the team's own). A card has one theme as label `theme-<key>`; several: the first in theme order; unknown keys are
