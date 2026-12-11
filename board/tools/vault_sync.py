@@ -19,9 +19,9 @@ if its title contains a story card's key on word boundaries (first match in the 
 story card belongs to no story. Story notes list their tasks with status; member notes link
 their story (frontmatter `story:` and the meta line). Same rule as the taskboard's Stories view.
 
-Themes (<board_dir>/themes.json, rule in themes.js and its twin here): every task note gets `theme:` in the
-frontmatter and a **Theme** entry in the meta line ("no Jira" marks stories-theme cards without story or Jira key);
-Stories.md lists its "No story" cards in theme order.
+Themes (<board_dir>/themes.json, rule in themes.js and its Python twin theme_rule.py): every task note gets
+`theme:` in the frontmatter and a **Theme** entry in the meta line ("no Jira" marks stories-theme cards without story or
+Jira key); Stories.md lists its "No story" cards in theme order.
 
 Status history lives in <board_dir>/.vault-sync/state.json, so the vault notes can
 be regenerated from scratch at any time.
@@ -29,7 +29,9 @@ be regenerated from scratch at any time.
 Config: ~/.agent-board/config.json ($AGENT_BOARD_CONFIG overrides): board_dir, backlog_exe,
 vault_dir (null = no vault: prints a notice and exits 0), vault_backlog_folder, statuses.
 Exit codes: 0 ok or no vault, 2 not configured, 1 sync failed (see <board_dir>/.vault-sync/sync.log).
-Stdlib only, Python 3.12.
+Stdlib only, Python 3.12. The theme and story rule (load_themes, theme_of, theme_rank, story_groups) lives in
+theme_rule.py next to this file (TASK-89): `-I` keeps a script's own folder off sys.path, so it is added by hand
+before the import, the one exception to "stdlib only, no shared module" in load_config() below.
 """
 
 from __future__ import annotations
@@ -43,6 +45,9 @@ import subprocess
 import sys
 import traceback
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import theme_rule  # noqa: E402 - needs sys.path set first (see module docstring)
 
 DEFAULT_STATUSES = {"todo": "To Do", "ready": "Ready for Agent", "in_progress": "In Progress",
                     "agent_review": "Agent Review", "owner_review": None, "waiting": "Waiting", "done": "Done"}
@@ -92,9 +97,6 @@ PRESERVE_HEADING = "## Vault notes"
 PRESERVE_PLACEHOLDER = "_Anything written under this heading survives the sync._"
 TASK_DIRS = [BACKLOG_DIR / "tasks", BACKLOG_DIR / "completed", BACKLOG_DIR / "archive" / "tasks"]
 BAD_FILENAME_CHARS = re.compile(r'[\\/:*?"<>|#^\[\]]')
-STORY_LABEL = "jira"
-# ASCII word boundaries, so Python matches exactly what JavaScript's \b matches in the taskboard mod
-STORY_KEY_AT_START = re.compile(r"^\s*([A-Z][A-Z0-9_]*-\d+)\b", re.ASCII)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -215,98 +217,18 @@ def read_file_status(path: Path | None) -> str | None:
     return m.group(1) if m else None
 
 
-# --------------------------------------------------------------------------- stories
-
-def id_sort_key(task_id: str) -> tuple[int, ...]:
-    """TASK-13 < TASK-13.1 < TASK-13.2 < TASK-14 (numeric parts, not text)."""
-    return tuple(int(n) for n in re.findall(r"\d+", task_id))
-
-
-def story_key(t: dict) -> str | None:
-    m = STORY_KEY_AT_START.match(t.get("title") or "")
-    return m.group(1) if m else None
-
-
-def is_story(t: dict) -> bool:
-    return STORY_LABEL in (str(label).lower() for label in t.get("labels") or [])  # as claim.py and the import
-
-
-def story_groups(tasks: dict[str, dict]) -> dict[str, tuple[str, str]]:
-    """Grouping rule of the spec (point 2), the one place for it in Python.
-
-    tasks: card id -> card (Backlog.md JSON: title, labels, parentTaskId).
-    Returns card id -> (story card id, "sub-task" | "title key") for every card that belongs to a
-    story; story cards and cards without a story are absent. If two story cards carry the same
-    key, the lower ID owns it.
-    """
-    stories = {tid for tid, t in tasks.items() if is_story(t)}
-    owner: dict[str, str] = {}
-    for tid in sorted(stories, key=id_sort_key):
-        key = story_key(tasks[tid])
-        if key:
-            owner.setdefault(key, tid)
-    # one alternation, longest key first; \b on both sides keeps ABC-44 out of ABC-4400
-    pattern = (re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(owner, key=len, reverse=True))
-                          + r")\b", re.ASCII) if owner else None)
-    groups: dict[str, tuple[str, str]] = {}
-    for tid, t in tasks.items():
-        if tid in stories:
-            continue
-        parent = t.get("parentTaskId")
-        if parent in stories:
-            groups[tid] = (parent, "sub-task")
-        elif pattern and (m := pattern.search(t.get("title") or "")):
-            groups[tid] = (owner[m.group(1)], "title key")
-    return groups
-
-
-# --------------------------------------------------------------------------- themes
-# Python twin of herdr/mods/taskboard/themes.js (TASK-80); both pass tests/theme-cases.json. Keep them in step.
-THEME_PREFIX = "theme-"
-JIRA_KEY = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]+\b", re.ASCII)
-
-
-def load_themes(board: Path) -> list[dict]:
-    """<board_dir>/themes.json -> [{key, title, stories}] top to bottom; missing or broken file = no themes."""
-    try:
-        data = json.loads((board / "themes.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return []
-    themes, seen = [], set()
-    for t in data.get("themes") or [] if isinstance(data, dict) else []:
-        key = t.get("key").strip().lower() if isinstance(t, dict) and isinstance(t.get("key"), str) else ""
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        title = t.get("title")
-        themes.append({"key": key, "title": title.strip() if isinstance(title, str) and title.strip() else key,
-                       "stories": t.get("stories") is True})
-    return themes
-
-
-def theme_of(t: dict, themes: list[dict], groups: dict) -> str | None:
-    """The theme key of a card, or None (Unsorted). groups: story_groups(...)."""
-    labels = {str(label).lower() for label in t.get("labels") or []}
-    for th in themes:
-        if THEME_PREFIX + th["key"] in labels:
-            return th["key"]
-    if is_story(t) or t.get("id") in groups:
-        return next((th["key"] for th in themes if th["stories"]), None)
-    return None
-
-
-def no_jira(t: dict, themes: list[dict], groups: dict) -> bool:
-    """A card in a stories theme that is no story card, in no story and has no Jira key in its title."""
-    key = theme_of(t, themes, groups)
-    th = next((x for x in themes if x["key"] == key), None)
-    if not th or not th["stories"] or is_story(t) or t.get("id") in groups:
-        return False
-    return not JIRA_KEY.search(t.get("title") or "")
-
-
-def theme_rank(key: str | None, themes: list[dict]) -> int:
-    """Unsorted -1, then the theme's position."""
-    return -1 if key is None else next(i for i, th in enumerate(themes) if th["key"] == key)
+# --------------------------------------------------------------------------- stories and themes
+# The grouping and theme rule (is_story, story_key, id_sort_key, story_groups, load_themes, theme_of, no_jira,
+# theme_rank) lives in theme_rule.py (TASK-89), shared with claim.py; both are the Python twin of
+# herdr/mods/taskboard/stories.js and themes.js (TASK-79/80), tested against tests/theme-cases.json.
+is_story = theme_rule.is_story
+story_key = theme_rule.story_key
+id_sort_key = theme_rule.id_sort_key
+story_groups = theme_rule.story_groups
+load_themes = theme_rule.load_themes
+theme_of = theme_rule.theme_of
+no_jira = theme_rule.no_jira
+theme_rank = theme_rule.theme_rank
 
 
 # --------------------------------------------------------------------------- rendering

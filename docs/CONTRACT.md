@@ -35,6 +35,7 @@ board/
   tools/vault_sync.py
   tools/import_jira_csv.py
   tools/jira_fetch.py         fetch open stories from the Jira API (token from the credential store), then import_jira_csv.py
+  tools/theme_rule.py         the theme and story rule, shared by claim.py and vault_sync.py (section 5)
   tools/usage_statusline.py   statusline command of board-started agents (section 14)
   templates/config.yml.tmpl
   templates/manager/MANAGER.md.tmpl
@@ -109,10 +110,14 @@ New keys: snake_case, optional, with a default written here and in `config.examp
 **Reading the config**
 
 - **Python tools** run as `python -I <board_dir>/tools/<tool>.py`. `-I` keeps the script's folder off
-  `sys.path`, so a tool cannot import a shared module: each tool carries its own small `load_config()`
-  (stdlib only). It reads `AGENT_BOARD_CONFIG` or `~/.agent-board/config.json`, fills the defaults above,
-  and if the file is missing prints `agent-board: not configured (<path> missing), run install.py` to
-  stderr and exits 2.
+  `sys.path`, so a tool cannot import a shared module without adding its own folder back first: each tool
+  carries its own small `load_config()` (stdlib only), reading `AGENT_BOARD_CONFIG` or
+  `~/.agent-board/config.json`, filling the defaults above, and if the file is missing printing
+  `agent-board: not configured (<path> missing), run install.py` to stderr and exiting 2.
+  The one shared module is `theme_rule.py` (section 5, TASK-89): `vault_sync.py` and `claim.py` both do
+  `sys.path.insert(0, str(Path(__file__).resolve().parent)); import theme_rule` before using it. It is pure
+  (no config, no board/herdr calls) and installed to `<board_dir>/tools/` alongside the tools that import it
+  (section 2), so it is always next to them.
 - **Hooks** (bash) get the interpreter from the hook command: `settings.hooks.json` sets
   `AGENT_BOARD_PYTHON` inline (unset: the hook tries `python`). They read the values they need with an inline stdlib Python snippet
   (no `jq`). Without a config file, or with the feature off, a hook prints nothing and exits 0. A hook never
@@ -172,8 +177,9 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   everything else is **Unsorted**, listed first. Columns show theme section headers (empty ones hidden), cards in
   the existing order inside each (Done newest-first, review columns oldest-first). **no Jira** chip: a card in a
   stories theme that is no story card, belongs to no story and has no `KEY-nnn` in its title. Rule:
-  `herdr/mods/taskboard/themes.js`; shared case list `tests/theme-cases.json` (the Python twin tests against it);
-  test `tests/themes.test.mjs`.
+  `herdr/mods/taskboard/themes.js` (also `stories.js` for the story grouping it needs); shared case list
+  `tests/theme-cases.json` (its Python twin `board/tools/theme_rule.py`, TASK-89, tests against it, shared by
+  `claim.py` and `vault_sync.py` so the rule exists once in Python); test `tests/themes.test.mjs`.
 - The taskboard opens a review note at `<vault_dir>/<vault_backlog_folder>/Reviews/<TASK-n> review.md`
   (only with a vault); the reviewer's role file writes it there.
 
