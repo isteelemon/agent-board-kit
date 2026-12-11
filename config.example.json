@@ -14,6 +14,7 @@
   "obsidian_exe": null,
   "browser_port": 6420,
   "usage_clock": true,
+  "waiting_limit_minutes": 5,
   "hc_exe": null,
   "deny_words_file": "~/.agent-board/deny-words.txt",
   "statuses": {

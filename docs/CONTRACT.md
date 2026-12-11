@@ -97,6 +97,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `obsidian_exe` | path or null | Obsidian program the taskboard's "Open review" starts on Windows; null = the standard per-user install (`~/AppData/Local/Programs/Obsidian/Obsidian.exe`). macOS/Linux use `open`/`xdg-open` | default `null` |
 | `browser_port` | integer | port of the Backlog.md web view (`backlog browser`) that the taskboard's Details button opens (`http://127.0.0.1:<port>/board/<TASK-n>`) and starts when the port doesn't answer; a value that is not a port number (1-65535) makes Details report it and start nothing | default `6420` |
 | `usage_clock` | boolean | the office's session-limit wall clock and its data path (section 14); `false` = board agents start without `--settings`, `install.py` writes no usage settings | default `true` |
+| `waiting_limit_minutes` | integer | default of the taskboard strip's Waiting limit: minutes a board worker may hold a task in Waiting before the strip (Manager on) nudges it to write a hand-over summary and park the task (`claim.py --park`); the strip's input field overrides it and keeps its value across restarts; invalid = 5 | default `5` |
 | `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |

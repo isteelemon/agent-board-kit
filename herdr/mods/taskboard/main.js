@@ -25,10 +25,11 @@
 // User values (paths, owner name, status names, vault, Agent_Comms) come from local.json (data.js loadConfig).
 // Without it both parts show "not configured" and run nothing.
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { props, run, shared, setShared, layout, watchFolder, nextCommand, setBadge, agents, panes, checking } from "herdr";
 import { planNames } from "./names.js";
 import { planDoing } from "./doing.js";
+import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedText } from "./waiting.js";
 import { sections, noJira } from "./themes.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey } from "./stories.js";
 import { reviewerRun, REVIEWER_MODEL, runFor, runTag, nextModel, nextEffort, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
@@ -36,7 +37,7 @@ import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, cycleRole,
-  sendFresh, sendRun, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
+  sendFresh, sendRun, send, nudgePrompt, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
 } from "./data.js";
 
 const C = {
@@ -63,6 +64,8 @@ const REVIEWING = "taskboard.reviewing"; // shared: {id, at} the task the review
 const MESSAGING = "taskboard.messaging"; // shared: {at} while the manager handles Agent_Comms messages
 const DOING = "taskboard.doing"; // shared: {address: "TASK-n · keywords"} what each agent works on, for the office bubble (doing.js)
 const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the strip named after their task (names.js)
+const WAITING = "taskboard.waiting"; // shared: {task: {agent, since, nudged?}} Waiting tasks held by a non-manager agent (waiting.js)
+const WAIT_LIMIT = "taskboard.waitLimit"; // shared: minutes a worker may hold a Waiting task before the nudge
 const FILTER = "taskboard.storyFilter"; // shared: [story card id | "none"] the columns show only these stories; [] = all
 const VIEW = "taskboard.view"; // shared: "stories" while the board part shows the Stories view, else the columns
 const SAFETY_MS = 15000;
@@ -125,8 +128,17 @@ export default class Taskboard extends View {
     this.round = null; // strip: the manager's messages round {files, at, agent, seenWorking}
     this.comms = []; // strip: Agent_Comms files for the owner nobody handled yet
     this.commsHold = 0; // strip: no messages round before this (ms)
+    this.limitInput = null; // strip: the Waiting limit's minutes field
     this.openStory = null; // board, Stories view: the open folder (story card id, or "none"); null = all folders
     this.opening = null; // board: the task id whose Details click is opening (or starting) the web view
+    if (this.part === "strip") {
+      this.limitInput = InputState.new({ placeholder: "min", value: String(effectiveLimit(shared(WAIT_LIMIT), 5)) });
+      this.limitInput.on("change", () => { // a valid number is kept; anything else leaves the old limit in force
+        const n = this.fillingInput ? null : parseLimit(this.limitInput.value());
+        if (n !== null && n !== shared(WAIT_LIMIT)) setShared(WAIT_LIMIT, n);
+      });
+      this.limitInput.on("blur", (_e, cx2) => { this.limitInput.set_value(String(this.waitLimit())); cx2.notify(); });
+    }
     if (checking()) { // draw the configured board from samples; run no programs, start no timers
       this.cfg = configFrom(SAMPLE_CFG);
       this.tasks = SAMPLE_TASKS;
@@ -137,6 +149,7 @@ export default class Taskboard extends View {
       this.cfg = await loadConfig();
       cx.notify();
       if (!this.cfg.ok) return; // not configured: run nothing
+      if (this.limitInput && shared(WAIT_LIMIT) == null) { this.fillingInput = true; this.limitInput.set_value(String(this.cfg.waitingLimit)); this.fillingInput = false; } // the config default, not stored as the owner's choice
       this.watch(cx);
       this.refresh(cx);
       if (this.part === "strip" && this.cfg.comms) { this.watchComms(cx); this.peekComms(cx); }
@@ -209,7 +222,7 @@ export default class Taskboard extends View {
         this.lastRead = Date.now();
       }
       if (this.part === "board") this.share();
-      if (this.part === "strip") { this.badge(); if (!this.problem) { this.nameAgents(); this.shareDoing(); } }
+      if (this.part === "strip") { this.badge(); if (!this.problem) { this.nameAgents(); this.shareDoing(); this.trackWaiting(); } }
       cx.notify();
       if (this.again) this.refresh(cx);
     });
@@ -249,6 +262,32 @@ export default class Taskboard extends View {
     if (this.problem || !this.ok) return;
     const doing = planDoing(this.tasks, this.review, this.round, this.cfg.statuses.in_progress);
     if (JSON.stringify(doing) !== JSON.stringify(shared(DOING) ?? {})) setShared(DOING, doing);
+  }
+
+  // the Waiting limit in minutes: the strip's field (shared), else the config default
+  waitLimit() { return effectiveLimit(shared(WAIT_LIMIT), this.cfg?.waitingLimit); }
+
+  // strip only, after every board read: the clock of each Waiting task a non-manager agent holds (waiting.js).
+  // Runs with Manager off too, so the card shows waiting-since either way; only the nudge needs Manager on.
+  trackWaiting() {
+    const list = agentList(this.cfg, this.tasks);
+    const managers = list.filter((a) => a.role === "manager").map((a) => a.address);
+    const before = shared(WAITING) ?? {};
+    const next = planWaiting(this.tasks, before, this.cfg.statuses.waiting, managers, Date.now());
+    if (JSON.stringify(next) !== JSON.stringify(before)) setShared(WAITING, next);
+  }
+
+  // Manager on: one prompt per Waiting episode to an agent that rests past the limit (summary into the notes, then
+  // claim.py --park). A failed send is retried on the next tick; the record is marked only after it went out.
+  async nudgeWaiting(cx) {
+    const list = agentList(this.cfg, this.tasks);
+    for (const n of dueNudges(shared(WAITING) ?? {}, list, this.waitLimit(), Date.now())) {
+      if (this.cooling[n.agent] > Date.now()) continue;
+      await send(n.agent, nudgePrompt(n.id, this.cfg.statuses.waiting, n.agent));
+      setShared(WAITING, markNudged(shared(WAITING) ?? {}, n.id, Date.now()));
+      this.say(`${n.id}: @${n.agent} waited over ${this.waitLimit()} min → asked to hand over and park`);
+      cx.notify();
+    }
   }
 
   // ---- actions ------------------------------------------------------------------------------------------------
@@ -322,6 +361,7 @@ export default class Taskboard extends View {
       try {
         await this.followRounds(cx);
         await this.startRounds(cx);
+        await this.nudgeWaiting(cx);
         // only when a free worker may get a free task: a task its releaser can't get waits for another worker
         if (agentWithWork(available(agentList(this.cfg, this.tasks), this.cooling), this.tasks.filter((t) => isFree(this.cfg, t)))) await this.handOut(cx);
       } catch (e) {
@@ -538,6 +578,9 @@ export default class Taskboard extends View {
       .child(mono(11, rv ? C.rev : C.dim, rv ? `reviewer @${rv.address}${reviewing?.id ? ` · reviewing ${reviewing.id}` : ` · ${rv.status}`}` : "no reviewer"))
       .child(mono(11, m ? C.mgr : C.dim, m ? `manager @${m.address}${messaging ? " · reading messages" : ` · ${m.status}`}` : "no manager"))
       .child(mono(11, C.dim, pool.length ? `pool ${freeN}/${pool.length} free` : "pool empty"))
+      .child(mono(11, C.dim, "wait limit"))
+      .child(Input.new(this.limitInput).id("tb-wait-limit").w(44).h(22).px(6).rounded(5).border(1).border_color(C.line).bg(C.raised).text_size(11).text_color(C.text))
+      .child(mono(11, C.dim, "min"))
       .child(this.btn("tb-auto", auto ? "Manager: on" : "Manager: off", auto ? "on" : "plain", () => setShared(AUTO, !auto), !ok));
   }
 
@@ -613,6 +656,11 @@ export default class Taskboard extends View {
       if (isRunLabel(l)) { facts.push(this.runChip(t, l)); continue; }
       const [lb, lf] = LABEL_LOOK[l] ?? [C.raised, C.soft];
       facts.push(div().px(5).rounded(3).bg(lb).font_family(SANS).text_size(10).text_color(lf).child(l));
+    }
+    const wr = is("waiting") ? (shared(WAITING) ?? {})[t.id] : null;
+    if (wr) {
+      facts.push(mono(10, C.blocked, waitedText(wr.since, Date.now())));
+      if (wr.nudged) facts.push(mono(10, C.mgr, "nudged"));
     }
     if (is("agent_review")) facts.push(mono(10, C.rev, reviewing?.id === t.id ? "reviewer reviewing…" : reviewer(agents) ? "queued for the reviewer" : "no reviewer: give an agent the role"));
 
