@@ -2,8 +2,8 @@
 //
 // An agent's pane gets the name "TASK-n <short title>" (pane.rename) while it holds a task (assignee @<address>,
 // in a holding status: In Progress or Waiting), and its previous name back once it holds none (handed in,
-// released, Done). Pane headers (layout board), the spaces sidebar and the picker show pane names; tabs keep
-// their own names.
+// released, Done). Pane headers (layout board), the spaces sidebar and the picker show pane names. Tabs get the
+// agent's address and task (planTabNames below, TASK-123).
 //
 // records (shared key taskboard.names, so a reload remembers): { [pane]: { task, set, prev } }
 //   task  the task the name is for, set  the name the board gave, prev  the name the pane had before ("" = none).
@@ -55,6 +55,42 @@ export function planNames(tasks, agentList, paneList, records, holding) {
     if (wanted.has(pane)) continue;
     delete next[pane];
     if (current.has(pane) && current.get(pane) === rec.set) renames.push({ pane, name: rec.prev ?? "" }); // gone panes: nothing to do
+  }
+  return { renames, records: next };
+}
+
+// Tabs named after their agent (TASK-123): "<address> · TASK-n" while the agent holds a task, "<address> · <role>"
+// otherwise (pool, reviewer, manager), so a card's @address leads to its tab and the tab bar shows who works where.
+// Only a tab with exactly one pane and one agent. The board names a tab only while it is unnamed or still carries
+// the name the board gave it (records), so a name the owner types wins until it is cleared again (tab.rename with
+// an empty name). A tab whose agent has no role and no task, or is gone, gets its number back.
+export const TAB_SEP = " · ";
+
+export function tabName(address, task, role) {
+  return task ? `${address}${TAB_SEP}${task}` : role ? `${address}${TAB_SEP}${role}` : null;
+}
+
+// list: agents [{address, tab (tab id), role, holds (task id or null)}]; tabList: herdr tabs [{id, name, named, panes}];
+// records: shared taskboard.tabNames {[tab id]: the name the board set}
+// -> { renames: [{tab, name}], records } (name "" = called by its number again)
+export function planTabNames(list, tabList, records) {
+  const before = records ?? {};
+  if (!tabList.length) return { renames: [], records: before }; // layout not loaded: don't forget names we set
+  const per = new Map();
+  for (const a of list) if (a.tab) per.set(a.tab, [...(per.get(a.tab) ?? []), a]);
+  const renames = [];
+  const next = {};
+  for (const t of tabList) {
+    const ours = before[t.id];
+    if (t.named && t.name !== ours) continue; // named by hand: theirs wins (and our record goes)
+    const here = per.get(t.id) ?? [];
+    const want = t.panes === 1 && here.length === 1 ? tabName(here[0].address, here[0].holds, here[0].role) : null;
+    if (want) {
+      next[t.id] = want;
+      if (!(t.named && t.name === want)) renames.push({ tab: t.id, name: want });
+    } else if (t.named && ours !== undefined) {
+      renames.push({ tab: t.id, name: "" });
+    }
   }
   return { renames, records: next };
 }
