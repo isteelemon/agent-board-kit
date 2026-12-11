@@ -311,6 +311,22 @@ The kit holds no employer rules (no data platform rules, no company names, no co
 folder names of real people). Repo-specific skills such as `pr-review` are mentioned as optional: "if the
 repo has a PR review skill, the reviewer uses it". Examples use neutral values (`Alex`, `C:/git/wt`).
 
+**Neutral sample data.** Tests, test fixtures, code comments and docs never copy values from the owner's live
+board or machine: no real theme keys or titles, no real Jira keys or project prefixes, no real board, repo or
+user folder paths, no real terminal addresses or agent names. Use the kit's sample set instead:
+
+| Kind | Use |
+| --- | --- |
+| theme key / title | `acme-jira`, `acme-decisions`, `board-herdr` / `ACME · Jira` |
+| Jira key / project | `ABC-1`, `XYZ-4400` / `ABC` |
+| board folder | `C:/git/my-board`, `../my-board/...` |
+| repo or working folder | `C:/git/my-repo` |
+| owner / agents | `Alex` / `t1`, `t2`, `w1` |
+
+A reviewer flags a real value in a kit change as a finding. Why: the push check below scans every unpushed
+commit, not only the last tree, so a real value that a later commit removed still blocks the push and forces a
+history rewrite (2026-12-11, 73 commits rewritten).
+
 The kit repo enforces this before a push: `githooks/pre-push` (active after `git config core.hooksPath
 githooks`) scans every object the push would send (commit authors and messages, file paths and contents,
 across the whole pushed history) for the words in `deny_words_file` and blocks the push on a hit or when the
