@@ -2,7 +2,7 @@
 
     python -I tests/test_claim.py            (or: python -m unittest discover -s tests)
 
-Each test builds a fresh Backlog.md board in a temp folder (`backlog init`, the kit's seven columns) and its own
+Each test builds a fresh Backlog.md board in a temp folder (`backlog init`, the kit's eight columns) and its own
 config (AGENT_BOARD_CONFIG). herdr is faked: `hc_exe` points at a wrapper that answers `hc get --json <t>` from a
 JSON file of terminal labels, so no real terminal is read or labelled. Needs the Backlog.md exe: $BACKLOG_EXE,
 `backlog_exe` from ~/.agent-board/config.json, or `backlog` on PATH; without it the tests are skipped.
@@ -19,7 +19,7 @@ from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent
 CLAIM = KIT / "board" / "tools" / "claim.py"
-STATUSES = ["To Do", "Ready for Agent", "In Progress", "Agent Review", "Alex Review", "Waiting", "Done"]
+STATUSES = ["To Be Refined", "To Do", "Ready for Agent", "In Progress", "Agent Review", "Alex Review", "Waiting", "Done"]
 READY, WORKING, WAITING = "Ready for Agent", "In Progress", "Waiting"
 
 FAKE_HC = '''import json, os, sys

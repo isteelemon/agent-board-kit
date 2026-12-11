@@ -97,9 +97,10 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 
-`statuses` keys and defaults: `todo` "To Do", `ready` "Ready for Agent", `in_progress` "In Progress",
+`statuses` keys and defaults: `refine` "To Be Refined", `todo` "To Do", `ready` "Ready for Agent", `in_progress` "In Progress",
 `agent_review` "Agent Review", `owner_review` "`<owner_name>` Review", `waiting` "Waiting", `done` "Done".
-The board columns are these seven in this order. Code refers to a status only through its key, never by its
+The board columns are these eight in this order (`refine` added by TASK-116: `import_jira_csv.py` creates new
+story cards there; `install.py` adds a missing kit status to an existing board's `config.yml` at its place). Code refers to a status only through its key, never by its
 name.
 
 New keys: snake_case, optional, with a default written here and in `config.example.json`.
@@ -167,8 +168,9 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   member cards, on the `▤ KEY` chips (card chip and filter chip) and on the Stories-view folder. With no story
   cards the board looks as before. Test: `tests/test_story_filter.mjs` (Node, or `herdr-app check` on a
   scratch mod holding `stories.js` and the test body).
-- **Waiting count excludes story cards** (`stories.js` `waitingCount`, TASK-49): story cards stay in the Waiting
-  column by design (`import_jira_csv.py` imports them straight into it), so they are not work waiting on the
+- **Waiting count excludes story cards** (`stories.js` `waitingCount`, TASK-49): story cards are not work waiting
+  on the owner (`import_jira_csv.py` imports new ones into To Be Refined since TASK-116; older ones may sit in
+  Waiting), so they are not counted as work waiting on the
   owner. The strip's "waiting on you" pill, the shared `taskboard.counts.waiting` and the taskbar badge count
   only non-story cards in Waiting; the Waiting column itself still lists every card, story or not.
 - **Themes** (TASK-79): `<board_dir>/themes.json` = `{"themes": [{"key", "title", "color", "stories"?: true}]}`,

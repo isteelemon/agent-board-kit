@@ -4,7 +4,7 @@
     python -I <board_dir>/tools/import_jira_csv.py <file>.csv --apply    create the cards
 
 Card shape: title "<KEY>: <Jira summary>", --ref <jira_base_url>/browse/<KEY> (no ref when jira_base_url is not
-set), label jira, status "waiting" (from the config's statuses). No description, AC or comments are copied.
+set), label jira, status "refine" (To Be Refined, from the config's statuses; TASK-116). No description, AC or comments are copied.
 
 Skipped: keys that already have a story card anywhere on the board (tasks, Done, drafts, archive), that is
 a card with label jira whose title starts with the key; a key that only appears inside another card's title
@@ -30,7 +30,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_STATUSES = {"todo": "To Do", "ready": "Ready for Agent", "in_progress": "In Progress",
+DEFAULT_STATUSES = {"refine": "To Be Refined", "todo": "To Do", "ready": "Ready for Agent", "in_progress": "In Progress",
                     "agent_review": "Agent Review", "owner_review": None, "waiting": "Waiting", "done": "Done"}
 
 
@@ -68,7 +68,7 @@ CFG = load_config()
 JIRA_BROWSE = f"{CFG['jira_base_url'].rstrip('/')}/browse/" if CFG.get("jira_base_url") else None
 JIRA_PROJECT = str(CFG["jira_project"]).strip().upper() if CFG.get("jira_project") else None
 LABEL = "jira"
-STATUS = CFG["statuses"]["waiting"]
+STATUS = CFG["statuses"]["refine"]
 STORY_KEY_RE = re.compile(r"\s*([A-Z][A-Z0-9_]+-\d+)\b")  # a story card's own key: at the start of its title
 SCALAR_STYLES = {">", ">-", ">+", "|", "|-", "|+"}
 # Header names, lower case, first match wins. Jira labels the export in the user's UI language (English or German)

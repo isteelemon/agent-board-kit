@@ -1,6 +1,6 @@
 project_name: "{{OWNER_NAME}} Board"
 default_status: "To Do"
-statuses: ["To Do", "Ready for Agent", "In Progress", "Agent Review", "{{STATUS_OWNER_REVIEW}}", "Waiting", "Done"]
+statuses: ["{{STATUS_REFINE}}", "To Do", "Ready for Agent", "In Progress", "Agent Review", "{{STATUS_OWNER_REVIEW}}", "Waiting", "Done"]
 labels: ["decision", "follow-up", "bookmark", "nice-to-have", "rework", "jira"{{#AGENT_COMMS}}, "agent-comms", "pr-review"{{/AGENT_COMMS}}]
 date_format: "yyyy-mm-dd"
 max_column_width: 20
