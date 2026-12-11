@@ -58,6 +58,13 @@ The board is mirrored to the Obsidian vault (`{{VAULT_DIR}}`) every few minutes 
     into one card.
   - **Label `rework`:** it came back from review. Read the last `Review findings` in the notes first, fix exactly
     those, nothing more, and continue in the recorded worktree/branch.
+  - **Waiting nudge:** if the board sends you a prompt starting "Waiting limit: TASK-n has been in Waiting ...",
+    write a hand-over summary into the notes (`--append-notes`: done, open, the exact question for {{OWNER_NAME}},
+    branch, worktree), then run `claim.py --park TASK-n` and stop. Parking keeps the task in Waiting but clears you
+    as assignee, so you can get the next free task. Park only a Waiting task you hold.
+  - **Continue a parked task:** a task you pick up from Ready for Agent with a `Parked by` line in the notes: read
+    the parked summary and {{OWNER_NAME}}'s answer in the notes first, then continue in the recorded worktree/branch
+    (do not start a new one).
   - Needs {{OWNER_NAME}}: `-s Waiting` with the question in the notes, then stop. Can't do it:
     `claim.py --release TASK-n` (with what you found in the notes; the task won't come back to you, another agent
     takes it).

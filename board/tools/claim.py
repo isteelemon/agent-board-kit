@@ -4,6 +4,8 @@
     python -I <board_dir>/tools/claim.py --task TASK-5       claim that task
     python -I <board_dir>/tools/claim.py --agent t7          claim for another agent (the herdr board does this)
     python -I <board_dir>/tools/claim.py --release TASK-5    give a task back: ready column, no assignee
+    python -I <board_dir>/tools/claim.py --park TASK-5       park a Waiting task the caller holds: clear the
+                                                               assignee, leave it in Waiting (TASK-94)
     python -I <board_dir>/tools/claim.py --peek              show what would be claimed, change nothing
 
 The agent name defaults to the herdr terminal id ($HC_TERMINAL_ID, e.g. t10) and is stored as the assignee @t10.
@@ -29,6 +31,12 @@ Release (TASK-83): --release also adds the label released-<agent>. The next-task
 agent that released it (otherwise the board's auto hand-out hands it straight back and the agent releases it again,
 in a loop); another agent may take it, and --task still claims it for anyone (a hand-out by name). Moving the card
 to the ready column on the herdr board clears the released-* labels.
+
+Park (TASK-94, vault decision "Waiting limit for board workers", rule 7): --park TASK-5 clears the assignee of a
+Waiting task the caller holds and appends a note; the task stays in Waiting (not Ready for Agent: Finn still has to
+answer it), under the same board lock as claim/release. It refuses (exit 3) a task that is not in Waiting or not held
+by the caller. Afterwards the agent holds nothing, so the normal hand-out gives it the next free task. --park always
+needs --agent (or $HC_TERMINAL_ID): it only parks the caller's own task.
 
 Board, backlog exe and column names come from ~/.agent-board/config.json ($AGENT_BOARD_CONFIG overrides); herdr
 labels are read with `hc get` (hc_exe in the config, else hc on PATH; without hc the labels count as unset).
@@ -102,6 +110,7 @@ BOARD = Path(CFG["board_dir"])
 LOCK = BOARD / ".claims.lock"
 READY = CFG["statuses"]["ready"]
 WORKING = CFG["statuses"]["in_progress"]
+WAITING = CFG["statuses"]["waiting"]
 
 
 def backlog_exe() -> str:
@@ -302,6 +311,8 @@ def main() -> int:
     p.add_argument("--agent", default=os.environ.get("HC_TERMINAL_ID"), help="agent name (default: $HC_TERMINAL_ID)")
     p.add_argument("--task", help="claim this task instead of the next one")
     p.add_argument("--release", metavar="TASK", help=f"give the task back to {READY}")
+    p.add_argument("--park", metavar="TASK",
+                   help=f"clear the assignee of a {WAITING} task the caller holds; stays in {WAITING}")
     p.add_argument("--peek", action="store_true", help="show the next task and its model, change nothing")
     a = p.parse_args()
 
@@ -314,6 +325,27 @@ def main() -> int:
                     "--append-notes", f"Released back to {READY} by @{who or 'unknown'} on {datetime.now():%Y-%m-%d %H:%M}."
                                       + (f" Not handed back to @{who} automatically." if who else ""))
         print(f"{tid} is back in {READY}")
+        return 0
+
+    if a.park:
+        tid = norm_id(a.park)
+        who = (a.agent or "").lstrip("@")
+        if not who:
+            print("claim: --park needs --agent or $HC_TERMINAL_ID (it only parks the caller's own task)",
+                  file=sys.stderr)
+            return 1
+        with Lock():
+            tasks = json.loads(backlog("task", "list", "--json")).get("tasks", [])
+            t = next((x for x in tasks if x["id"].upper() == tid), None)
+            holder = str((t.get("assignees") or [""])[0]).lstrip("@") if t else ""
+            if not t or t.get("status") != WAITING or holder != who:
+                status = t.get("status") if t else "not found"
+                print(f"claim: {tid} is not a {WAITING} task held by @{who} "
+                      f"(status: {status}, assignee: {holder or 'none'})", file=sys.stderr)
+                return 3
+            backlog("task", "edit", tid, "-a", "",
+                    "--append-notes", f"Parked by @{who} on {datetime.now():%Y-%m-%d %H:%M}.")
+        print(f"{tid} parked ({WAITING}, no assignee)")
         return 0
 
     if not a.agent and not a.peek:
