@@ -220,20 +220,22 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 - The kit follows herdr's sharing format: `layouts/<name>.json` + `mods/<name>/` + `RECIPE.md`
   (`~/.config/herdr-app/AGENTS.md`, section "Layouts and mods other people made").
 - Layout `board` (TASK-113, 2026-12-11), top to bottom: herdr's own `terminals-bar` (spaces, tabs, window
-  buttons; draggable), the taskboard strip, then the taskboard board part over the agents' terminals
-  (the active tab, pane headers by herdr's own `pane` mod) and, full width at the bottom, the answers view
+  buttons; draggable), the taskboard strip, then the taskboard board part over the stack `lower`, which shows
+  one of two blocks: the answers view (default) or the agents' terminals (block `work`: the active tab, pane
+  headers by herdr's own `pane` mod). The strip's **Answers / Terminal** tabs switch it (`layout.select`,
+  shared `taskboard.lower`, 2026-12-11). The answers view
   (`transcript`, block `answers`, no props: it follows the agent of the open tab via `focused()`, placeholder
   when the tab has no agent; per turn only the prompt and the agent's last text message, no thinking, tool
   calls or in-between text; message box, Stop and permission buttons act on the followed agent; props
   `{ follow: "<pickup role>" }` would pin it to a role instead). Kit mods used: `taskboard`, `transcript`;
-  the other two are herdr's built-ins. The board block is always shown: there is no stack and no office.
+  the other two are herdr's built-ins. The board block is always shown; there is no office.
 - `keys.add.json` holds only the two added shortcuts, in herdr's `keys.json` shape (`"global"` section):
   `ctrl-shift-j` → `taskboard.toggle` (status columns ↔ Stories view), `ctrl-shift-y` →
-  `layout.toggle:answers`. A key the user already binds to something else is not replaced: install.py
+  `taskboard.lower` (Answers ↔ Terminal, same as the strip tabs). A key the user already binds to something else is not replaced: install.py
   reports it and asks for `--replace-key <key>`. A kit shortcut dropped from `keys.add.json` is removed on the
   next `--apply` while it still holds the kit's action (the user's own binding from before `--replace-key` comes
   back).
-- View commands (`taskboard.toggle`, `.board`, `.stories`, `.auto`) reach both taskboard parts; only the strip
+- View commands (`taskboard.toggle`, `.board`, `.stories`, `.auto`, `.lower`, `.answers`, `.terminal`) reach both taskboard parts; only the strip
   flips the shared switch, else the flip runs twice (TASK-58).
 - After installing, `herdr-app check` runs for each mod; `mod.json` is written before the JS files.
 - Board roles are herdr labels on terminals: `pickup=yes|reviewer|manager`.

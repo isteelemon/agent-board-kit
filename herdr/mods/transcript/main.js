@@ -3,8 +3,8 @@
 // no thinking, tool calls or in-between text). Message box (`hc send`), Stop (esc) and the permission
 // dialog's options as buttons keep the old manager chat's job. A tab without an agent shows a placeholder.
 //
-// A layout block, no props needed (layouts/board.json: block `answers`, full width below the terminals,
-// ctrl-shift-y shows or hides it). Props { follow: "<pickup role>" } still pins it to a role instead.
+// A layout block, no props needed (layouts/board.json: block `answers`, in the stack `lower` under the board,
+// the strip's Answers / Terminal tabs or ctrl-shift-y switch it with the terminals). Props { follow: "<pickup role>" } still pins it to a role instead.
 // Needs no local.json: it holds no user values (the role label is the board's, ~/.claude is Claude Code's).
 
 import { View, div } from "gpui-kit";

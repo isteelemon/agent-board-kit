@@ -2,8 +2,9 @@
 // The reviewer does every Agent Review round (manager/REVIEWER.md). The manager only handles Agent_Comms
 // (tools/comms_peek.py says when, manager/COMMS.md says how) and otherwise stays the owner's partner, so a finished
 // task no longer clears its context. Pool workers never see messages. Two parts, by props().part:
-//   "strip"  the slim bar over the board: Board / Stories switch, what waits for the owner, reviewer and
-//            manager, and the Manager switch. Always shown, so it runs the automatic side while Manager is on:
+//   "strip"  the slim bar over the board: Board / Stories switch, Answers / Terminal switch (which one the stack
+//            `lower` under the board shows, shared taskboard.lower, ctrl-shift-y flips it), what waits for the owner,
+//            reviewer and manager, and the Manager switch. Always shown, so it runs the automatic side while Manager is on:
 //              - hands out free Ready tasks to free pool workers (claim.py, then a restart of the worker's Claude
 //                with the model and effort claim.py names, and a one-line prompt),
 //              - gives the reviewer one Agent Review task per round (a restart of its Claude with the ticket's model
@@ -70,6 +71,9 @@ const WAIT_LIMIT = "taskboard.waitLimit"; // shared: minutes a worker may hold a
 const FILTER = "taskboard.storyFilter"; // shared: [story card id | "none"] the columns show only these stories; [] = all
 const THEME_FILTER = "taskboard.themeFilter"; // shared: [theme key | "~unsorted"] the columns show only these themes; [] = all
 const VIEW = "taskboard.view"; // shared: "stories" while the board part shows the Stories view, else the columns
+const LOWER = "taskboard.lower"; // shared: "terminal" while the stack `lower` shows the open tab's terminal, else the answers view
+const LOWER_STACK = "lower"; // layouts/board.json: the stack under the board with the blocks below
+const LOWER_CHILD = { answers: "answers", terminal: "work" };
 const SAFETY_MS = 15000;
 const AUTO_MS = 5000;
 const NOTE_MAX = 90; // characters of a note the strip shows
@@ -543,6 +547,13 @@ export default class Taskboard extends View {
 
   // the board part's two views: the status columns, or the Stories view (open: a folder to open there)
   storiesShown() { return shared(VIEW) === "stories"; }
+  // the stack under the board: answers view (default) or the open tab's terminal. herdr keeps the stack's choice
+  // itself; the shared key only tells the strip which tab to underline.
+  lowerShown() { return shared(LOWER) === "terminal" ? "terminal" : "answers"; }
+  showLower(which) {
+    run("layout.select", { stack: LOWER_STACK, child: LOWER_CHILD[which] });
+    if (this.lowerShown() !== which) setShared(LOWER, which);
+  }
   showBoard() { if (this.storiesShown()) setShared(VIEW, "columns"); }
   showStories(open) {
     if (open !== undefined) this.openStory = open;
@@ -556,6 +567,8 @@ export default class Taskboard extends View {
       if (c === "board") this.showBoard();
       else if (c === "stories" || c === "toggle") { if (this.storiesShown()) this.showBoard(); else this.showStories(); }
       else if (c === "auto") { if (this.ok) setShared(AUTO, !shared(AUTO)); }
+      else if (c === "lower") this.showLower(this.lowerShown() === "answers" ? "terminal" : "answers");
+      else if (c === "answers" || c === "terminal") this.showLower(c);
     }
     if (c === "refresh" && this.ok) this.refresh(cx);
     else if (c === "handout" && this.part === "board" && this.ok) cx.spawn(async (cx) => { await this.handOut(cx); });
@@ -615,6 +628,7 @@ export default class Taskboard extends View {
     const messaging = shared(MESSAGING);
     const comms = ok && !!this.cfg.comms;
     const stories = shared(VIEW) === "stories";
+    const lower = this.lowerShown();
     const tab = (id, label, on, extra, go) => h_flex().id(`tb-${id}`).h_full().flex_none().px(10).gap(6).items_center().relative()
       .cursor_pointer().font_family(SANS).text_size(12).text_color(on ? C.text : C.muted).hover((st) => st.text_color(C.text))
       .on_click(go)
@@ -628,6 +642,9 @@ export default class Taskboard extends View {
         ready ? [div().px(5).rounded(8).bg(C.accent).text_color("#1a1206").text_size(10).font_weight(700).child(`${ready} ready`)] : [],
         () => this.showBoard()))
       .child(tab("stories", "▤ Stories", stories, [], () => this.showStories()))
+      .child(div().w(1).h(14).bg(C.line))
+      .child(tab("answers", "≡ Answers", lower === "answers", [], () => this.showLower("answers")))
+      .child(tab("terminal", "▭ Terminal", lower === "terminal", [], () => this.showLower("terminal")))
       .child(div().w(1).h(14).bg(C.line))
       .when(owner > 0, (el) => el.child(pill(owner, "for your review", C.blocked)))
       .when(waiting > 0, (el) => el.child(pill(waiting, "waiting on you", C.blocked)))
