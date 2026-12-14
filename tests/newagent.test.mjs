@@ -1,7 +1,7 @@
 // Tests the "+ Agent" form rules (herdr/mods/taskboard/newagent.js, TASK-124).
 // Run: node tests/newagent.test.mjs   (no Node on PATH: ELECTRON_RUN_AS_NODE=1 "<VS Code>/Code.exe" tests/newagent.test.mjs)
 import assert from "node:assert/strict";
-import { cleanFolder, folderChoices, newForm, formProblem, tabArgs, labelPlan, appeared, previousHolders } from "../herdr/mods/taskboard/newagent.js";
+import { cleanFolder, folderChoices, newForm, formProblem, effectiveCount, tabArgs, labelPlan, appeared, previousHolders } from "../herdr/mods/taskboard/newagent.js";
 import { typable } from "../herdr/mods/taskboard/models.js";
 
 assert.equal(cleanFolder("\\\\?\\C:\\work\\repo\\"), "C:/work/repo");
@@ -11,10 +11,19 @@ assert.deepEqual(folderChoices("C:/work", ["c:\\work", "C:/other", null, ""]), [
 assert.deepEqual(folderChoices(null, ["C:/a"]), ["C:/a"]);
 
 const f = newForm("C:/work");
-assert.deepEqual(f, { folder: "C:/work", role: "yes", model: "sonnet", effort: "default" });
+assert.deepEqual(f, { folder: "C:/work", role: "yes", model: "sonnet", effort: "default", count: 1 });
 assert.equal(formProblem(f), null);
 assert.match(formProblem({ ...f, folder: " " }), /folder/);
 assert.match(formProblem({ ...f, model: "gpt" }), /model/);
+// count: 1-4 for pool and off; reviewer and manager always start one
+assert.equal(effectiveCount({ ...f, count: 4 }), 4);
+assert.equal(effectiveCount({ ...f, role: "", count: 3 }), 3);
+assert.equal(effectiveCount({ ...f, role: "reviewer", count: 4 }), 1);
+assert.equal(effectiveCount({ ...f, role: "manager", count: 2 }), 1);
+assert.equal(effectiveCount({ folder: "C:/work", role: "yes" }), 1); // a form without count
+assert.equal(formProblem({ ...f, count: 4 }), null);
+assert.match(formProblem({ ...f, count: 9 }), /count/);
+assert.equal(formProblem({ ...f, role: "manager", count: 9 }), null); // ignored for the manager
 
 assert.deepEqual(tabArgs(f).argv, ["powershell", "-NoExit", "-Command", "claude --model sonnet"]);
 assert.equal(tabArgs({ ...f, model: "haiku", effort: "high" }).argv[3], "claude --model haiku --effort high");
