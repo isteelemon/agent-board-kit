@@ -33,14 +33,14 @@ import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedT
 import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey, waitingCount } from "./stories.js";
-import { reviewerRun, REVIEWER_MODEL, fixedModel, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
+import { reviewerRun, managerRun, REVIEWER_MODEL, fixedModel, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { ROLES, EFFORT_CHOICES, AGENT_COUNTS, folderChoices, newForm, formProblem, effectiveModel, effectiveCount, single, cleanFolder } from "./newagent.js";
 import { MODELS } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, assignRole,
-  sendFresh, sendRun, send, nudgePrompt, launchAgent, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
+  sendFresh, sendRun, restartBlock, send, nudgePrompt, launchAgent, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
 } from "./data.js";
 
 const C = {
@@ -131,6 +131,7 @@ export default class Taskboard extends View {
     this.ticking = false;
     this.review = null; // strip: the reviewer's round {id, at, agent, seenWorking}
     this.round = null; // strip: the manager's messages round {files, at, agent, seenWorking}
+    this.mgrWarned = null; // strip: the manager already told that it can't be restarted on Opus (address)
     this.comms = []; // strip: Agent_Comms files for the owner nobody handled yet
     this.commsHold = 0; // strip: no messages round before this (ms)
     this.limitInput = null; // strip: the Waiting limit's minutes field
@@ -414,10 +415,34 @@ export default class Taskboard extends View {
     const list = agentList(this.cfg, this.tasks);
     const m = this.cfg.comms && !this.round && managerFree(list);
     if (m && this.comms.length && Date.now() >= this.commsHold) {
-      await sendFresh(m.address, commsPrompt(this.comms.length, this.cfg));
+      // the manager runs on Opus: a manager on another model (or one started by hand, no model_now) is restarted on
+      // Opus first. The round starts with a fresh context anyway, so the restart loses nothing.
+      const { run, restart } = managerRun(m.labels);
+      const block = restart ? await restartBlock(m.address) : null;
+      const prompt = commsPrompt(this.comms.length, this.cfg);
+      let how = "";
+      if (block?.skip) { // nothing to type into: wait, the next round checks again
+        this.commsHold = Date.now() + COOL_MS;
+        throw new Error(`messages round: manager @${m.address}: ${block.reason}`);
+      }
+      if (restart && !block) {
+        try {
+          await sendRun(m.address, run, prompt, sleeper(cx));
+          how = ` (restarted on ${runTag(run)})`;
+        } catch (e) {
+          this.commsHold = Date.now() + COOL_MS; // not again on the next tick
+          throw new Error(`couldn't restart the manager @${m.address} on Opus: ${e.message ?? e}`);
+        }
+      } else {
+        if (block && this.mgrWarned !== m.address) { // said once per manager: the round runs on the model it has
+          this.mgrWarned = m.address;
+          this.say(`manager @${m.address} doesn't run Opus and can't be restarted (${block.reason}); start it on Opus by hand`, true);
+        }
+        await sendFresh(m.address, prompt);
+      }
       this.round = { files: this.comms.slice(), at: Date.now(), agent: m.address, seenWorking: false };
       setShared(MESSAGING, { at: Date.now() });
-      this.say(`${plural(this.comms.length, "message")} → manager @${m.address}`);
+      this.say(`${plural(this.comms.length, "message")} → manager @${m.address}${how}`);
       cx.notify();
     }
     const rv = !this.review && reviewerFree(list);
