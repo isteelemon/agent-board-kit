@@ -28,6 +28,8 @@ assert.equal(formProblem({ ...f, role: "manager", count: 9 }), null); // ignored
 assert.deepEqual(tabArgs(f).argv, ["powershell", "-NoExit", "-Command", "claude --model sonnet"]);
 assert.equal(tabArgs({ ...f, model: "haiku", effort: "high" }).argv[3], "claude --model haiku --effort high");
 assert.equal(tabArgs({ ...f, role: "reviewer", model: "haiku" }).argv[3], "claude --model opus"); // reviewer: always Opus
+assert.equal(tabArgs({ ...f, role: "manager", model: "sonnet", effort: "high" }).argv[3], "claude --model opus --effort high"); // manager too
+assert.deepEqual(labelPlan({ ...f, role: "manager", model: "sonnet" }), [["pickup", "manager"], ["model", "opus"], ["effort", ""], ["model_now", "opus"]]);
 assert.ok(typable(tabArgs({ ...f, effort: "medium" }).argv[3])); // later restarts type the same shape
 
 assert.deepEqual(labelPlan(f), [["pickup", "yes"], ["model", ""], ["effort", ""], ["model_now", "sonnet"]]);

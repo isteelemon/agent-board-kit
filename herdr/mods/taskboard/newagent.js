@@ -2,7 +2,7 @@
 // An agent started here is a tab running `powershell -NoExit -Command claude --model <m> [--effort <e>]` in the chosen
 // folder: the same shell-with-Claude shape the hand-out restart expects (data.js restartClaude), so the new agent can
 // later be restarted on another model like any other. Roles, model and effort are terminal labels, as on the chips.
-import { MODELS, EFFORTS, DEFAULT_MODEL, REVIEWER_MODEL, MODEL_LABEL, EFFORT_LABEL, MODEL_NOW_LABEL, startLine } from "./models.js";
+import { MODELS, EFFORTS, DEFAULT_MODEL, fixedModel, MODEL_LABEL, EFFORT_LABEL, MODEL_NOW_LABEL, startLine } from "./models.js";
 
 export const ROLE_LABEL = "pickup"; // same label as data.js ROLE_LABEL (kept here so this file stays import-free of Herdr)
 export const ROLES = [["", "Off"], ["yes", "Pool"], ["reviewer", "Reviewer"], ["manager", "Manager"]];
@@ -29,9 +29,9 @@ export function folderChoices(defaultFolder, agentFolders) {
 // how many agents one Start launches (one after another, same folder, role, model and effort)
 export const AGENT_COUNTS = [1, 2, 3, 4];
 
-// a new form's values. The reviewer always runs on Opus (models.js REVIEWER_MODEL).
+// a new form's values. Reviewer and manager always run on Opus (models.js fixedModel).
 export const newForm = (folder) => ({ folder: cleanFolder(folder), role: "yes", model: DEFAULT_MODEL, effort: "default", count: 1 });
-export const effectiveModel = (form) => (form.role === "reviewer" ? REVIEWER_MODEL : form.model);
+export const effectiveModel = (form) => fixedModel(form.role) ?? form.model;
 // reviewer and manager exist once, so they start one agent whatever the count says
 export const single = (role) => role === "reviewer" || role === "manager";
 export const effectiveCount = (form) => (single(form.role) ? 1 : form.count ?? 1);
