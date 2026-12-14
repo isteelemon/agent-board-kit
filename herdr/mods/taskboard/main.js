@@ -13,7 +13,7 @@
 //                in parallel with the reviewer's round (only with Agent_Comms on),
 //              - moves a task the reviewer left in Agent Review to Waiting, so nothing hangs silently.
 //            Handing out and watching cost no tokens: only reviews and messages wake an agent.
-//   "board"  the agents (+ Agent opens a form: folder, role, model, effort; it starts Claude in a new tab, TASK-124; a click on a chip opens a menu: role, model, effort, TASK-125; on a worker's or the reviewer's chip the
+//   "board"  the agents (+ Agent opens a form: folder, role, model, effort, count; it starts Claude in new tabs, one at a time, TASK-124; a click on a chip opens a menu: role, model, effort, TASK-125; on a worker's or the reviewer's chip the
 //            model and effort tags show its default, models.js) and eight columns, To Be Refined .. Done. Cards
 //            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (Obsidian, only with a
 //            vault), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
@@ -34,7 +34,7 @@ import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey, waitingCount } from "./stories.js";
 import { reviewerRun, REVIEWER_MODEL, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
-import { ROLES, EFFORT_CHOICES, folderChoices, newForm, formProblem, effectiveModel, cleanFolder } from "./newagent.js";
+import { ROLES, EFFORT_CHOICES, AGENT_COUNTS, folderChoices, newForm, formProblem, effectiveModel, effectiveCount, single, cleanFolder } from "./newagent.js";
 import { MODELS } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
@@ -137,7 +137,7 @@ export default class Taskboard extends View {
     this.openStory = null; // board, Stories view: the open folder (story card id, or "none"); null = all folders
     this.expanded = new Set(); // board: ids of the cards opened to show all their facts
     this.doneOpen = false; // board: the Done column lists every card, not only the newest few
-    this.form = null; // board: the open "+ Agent" form {folder, role, model, effort} (newagent.js), or null
+    this.form = null; // board: the open "+ Agent" form {folder, role, model, effort, count} (newagent.js), or null
     this.folderInput = null; // board: the form's folder field
     this.starting = false; // board: an agent is being started
     this.opening = null; // board: the task id whose Details click is opening (or starting) the web view
@@ -455,21 +455,32 @@ export default class Taskboard extends View {
     const form = { ...this.form, folder: cleanFolder(this.folderInput?.value() ?? this.form.folder) };
     const problem = formProblem(form);
     if (problem) { this.say(problem, true); cx.notify(); return; }
+    // one after another: launchAgent takes the first new address as its agent, so two at once could swap labels
+    const n = effectiveCount(form);
+    const what = `${ROLES.find(([v]) => v === form.role)?.[1]}, ${effectiveModel(form)}${form.effort !== "default" ? ` · ${form.effort}` : ""}`;
     this.starting = true;
-    this.say(`Starting an agent in ${form.folder}…`);
+    this.say(n > 1 ? `Starting ${n} agents in ${form.folder}…` : `Starting an agent in ${form.folder}…`);
     cx.notify();
     cx.spawn(async (cx) => {
+      const started = [];
       try {
-        const r = await launchAgent(form, sleeper(cx));
-        this.say(`Started @${r.address} in ${form.folder} (${ROLES.find(([v]) => v === form.role)?.[1]}, ${effectiveModel(form)}${form.effort !== "default" ? ` · ${form.effort}` : ""})`);
+        for (let i = 0; i < n; i++) {
+          if (n > 1) { this.say(`Starting agent ${i + 1} of ${n} in ${form.folder}…`); cx.notify(); }
+          started.push((await launchAgent(form, sleeper(cx))).address);
+        }
+        this.say(`Started ${started.map((a) => `@${a}`).join(", ")} in ${form.folder} (${what})`);
         this.form = null;
-      } catch (e) { this.say(`+ Agent: ${e.message ?? e}`, true); }
+      } catch (e) {
+        const done = started.length ? ` (started ${started.map((a) => `@${a}`).join(", ")} before that)` : "";
+        this.say(`+ Agent: ${e.message ?? e}${done}`, true);
+      }
       this.starting = false;
       cx.notify();
     });
   }
 
-  // the form: folder (default from the config, running agents' folders to pick), role, model, effort
+  // the form: folder (default from the config, running agents' folders to pick), role, model, effort, count (1-4; one
+  // for reviewer and manager)
   agentForm(agents) {
     const f = this.form;
     const folders = folderChoices(this.cfg.agentFolder, panes().filter((p) => p.terminal && agents.some((a) => a.address === p.terminal)).map((p) => p.cwd));
@@ -485,9 +496,11 @@ export default class Taskboard extends View {
       .child(row("MODEL", ...MODELS.map((m) => seg(`tb-form-model-${m}`, m, effectiveModel(f) === m, (cx) => { if (!reviewer) { f.model = m; cx.notify(); } }, reviewer)),
         ...(reviewer ? [mono(10, C.dim, "the reviewer always runs on Opus")] : [])))
       .child(row("EFFORT", ...EFFORT_CHOICES.map((e) => seg(`tb-form-effort-${e}`, e, f.effort === e, (cx) => { f.effort = e; cx.notify(); }))))
+      .child(row("COUNT", ...AGENT_COUNTS.map((n) => seg(`tb-form-count-${n}`, String(n), effectiveCount(f) === n, (cx) => { if (!single(f.role)) { f.count = n; cx.notify(); } }, single(f.role))),
+        ...(single(f.role) ? [mono(10, C.dim, "there is one reviewer and one manager")] : [])))
       .child(h_flex().gap(6).items_center()
         .child(div().w(52).flex_none())
-        .child(this.btn("tb-form-go", this.starting ? "Starting…" : "Start agent", "go", (cx) => this.startAgent(cx), this.starting))
+        .child(this.btn("tb-form-go", this.starting ? "Starting…" : effectiveCount(f) > 1 ? `Start ${effectiveCount(f)} agents` : "Start agent", "go", (cx) => this.startAgent(cx), this.starting))
         .child(this.btn("tb-form-cancel", "Cancel", "plain", (cx) => { this.form = null; cx.notify(); })));
   }
 

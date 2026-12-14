@@ -26,13 +26,20 @@ export function folderChoices(defaultFolder, agentFolders) {
   return out;
 }
 
+// how many agents one Start launches (one after another, same folder, role, model and effort)
+export const AGENT_COUNTS = [1, 2, 3, 4];
+
 // a new form's values. The reviewer always runs on Opus (models.js REVIEWER_MODEL).
-export const newForm = (folder) => ({ folder: cleanFolder(folder), role: "yes", model: DEFAULT_MODEL, effort: "default" });
+export const newForm = (folder) => ({ folder: cleanFolder(folder), role: "yes", model: DEFAULT_MODEL, effort: "default", count: 1 });
 export const effectiveModel = (form) => (form.role === "reviewer" ? REVIEWER_MODEL : form.model);
+// reviewer and manager exist once, so they start one agent whatever the count says
+export const single = (role) => role === "reviewer" || role === "manager";
+export const effectiveCount = (form) => (single(form.role) ? 1 : form.count ?? 1);
 
 // null when the form can start an agent, else the reason
 export function formProblem(form) {
   if (!cleanFolder(form.folder)) return "Pick or type a folder";
+  if (!AGENT_COUNTS.includes(effectiveCount(form))) return `Unknown count ${form.count}`;
   if (!MODELS.includes(form.model)) return `Unknown model ${form.model}`;
   if (!EFFORT_CHOICES.includes(form.effort)) return `Unknown effort ${form.effort}`;
   if (!ROLES.some(([v]) => v === form.role)) return `Unknown role ${form.role}`;
@@ -61,4 +68,4 @@ export const appeared = (before, current) => current.find((a) => !before.has(a.a
 
 // reviewer and manager exist once: the agents that hold the role the new (or re-roled) agent takes over
 export const previousHolders = (list, role, address) =>
-  role === "reviewer" || role === "manager" ? list.filter((x) => x.role === role && x.address !== address) : [];
+  single(role) ? list.filter((x) => x.role === role && x.address !== address) : [];
