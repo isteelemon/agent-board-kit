@@ -354,8 +354,8 @@ export const send = async (address, text) => {
   if (r.code !== 0) throw new Error(lastLine(r.stderr || r.stdout) || `hc send exited ${r.code}`);
 };
 
-// a fresh context (typed, so it is a command and not a message), then the prompt. The manager's rounds: the board
-// doesn't set the manager's model.
+// a fresh context (typed, so it is a command and not a message), then the prompt. The manager's rounds when it already
+// runs Opus; otherwise the round restarts it on Opus first (main.js startRounds, models.js managerRun).
 export async function sendFresh(address, text) {
   await keys(address, ["/", "c", "l", "e", "a", "r", "enter"]);
   await send(address, text);
@@ -374,9 +374,15 @@ const isClaude = (j) => /^claude(\.exe)?$/i.test(j?.foreground?.name ?? "");
 // an agent app other than Claude Code (hc get status.app, e.g. opencode; TASK-91): it runs its own model, so the board
 // doesn't restart it, only starts a new session where it knows how and sends the prompt
 const CLAUDE_APP = "claude-code";
+// Claude runs in the terminal: its foreground program is claude, or Claude Code reports as its app. A tab the "+ Agent"
+// form opens shows the inner powershell as foreground while Claude runs (herdr's tab.new wraps the argv in a second
+// powershell), so there only the status tells. After /exit both clear within ~1.5 s, nested or not (checked 2026-12-14).
+const runsClaude = (j) => isClaude(j) || j?.status?.app === CLAUDE_APP;
 const otherApp = (j) => (!isClaude(j) && j?.status?.app && j.status.app !== CLAUDE_APP ? String(j.status.app) : null);
 const NEW_SESSION = { opencode: ["/", "n", "e", "w", "enter"] }; // hc keys per app; none known: the prompt only
-const ready = (j) => isClaude(j) && j?.status?.app === "claude-code" && (j.status.state === "idle" || j.status.state === "done");
+const ready = (j) => j?.status?.app === CLAUDE_APP && (j.status.state === "idle" || j.status.state === "done");
+// the terminal's own program is Claude (no shell around it): /exit would end the terminal, so the board can't restart it
+const programIsClaude = (j) => /(^|[\\/])claude(\.exe)?$/i.test(String(j?.argv?.[0] ?? ""));
 
 async function terminal(address) {
   const g = await hcJson(["get", address]);
@@ -389,11 +395,12 @@ async function terminal(address) {
 // is built and checked before /exit, so a line hc keys can't type never leaves the agent in a bare shell (TASK-75).
 export async function restartClaude(address, run, sleep) {
   let j = await terminal(address);
-  if (!isClaude(j)) throw new Error(`${address} doesn't run Claude Code (${j?.foreground?.name ?? "no program"})`);
+  if (!runsClaude(j)) throw new Error(`${address} doesn't run Claude Code (${j?.foreground?.name ?? "no program"})`);
+  if (programIsClaude(j)) throw new Error(`${address}'s program is Claude itself, not a shell; the board can't restart it`);
   const line = startLine(run);
   if (!typable(line)) throw new Error(`can't type the start line for ${address} with hc keys: ${line}`);
   await keys(address, ["/", "e", "x", "i", "t", "enter"]);
-  for (let waited = 0; isClaude(j); waited += STEP_MS) {
+  for (let waited = 0; runsClaude(j); waited += STEP_MS) {
     if (waited >= EXIT_WAIT_MS) throw new Error(`Claude in ${address} didn't quit within ${EXIT_WAIT_MS / 1000} s`);
     await sleep(STEP_MS);
     j = await terminal(address);
@@ -402,7 +409,7 @@ export async function restartClaude(address, run, sleep) {
   await keys(address, [...typedKeys(line), "enter"]);
   for (let waited = 0; !ready(j); waited += STEP_MS) {
     if (waited >= START_WAIT_MS) throw new Error(`Claude in ${address} wasn't ready within ${START_WAIT_MS / 1000} s; see its tab`);
-    if (j?.status?.state === "blocked" && isClaude(j)) throw new Error(`Claude in ${address} asks something at start; see its tab`);
+    if (j?.status?.state === "blocked" && runsClaude(j)) throw new Error(`Claude in ${address} asks something at start; see its tab`);
     await sleep(STEP_MS);
     j = await terminal(address);
     if (j.state !== "live") throw new Error(`${address} ended while starting Claude`);
@@ -410,6 +417,17 @@ export async function restartClaude(address, run, sleep) {
   const l = await hc(["label", address, `${MODEL_NOW_LABEL}=${run.model}`]);
   if (l.code !== 0) throw new Error(lastLine(l.stderr || l.stdout) || `hc label exited ${l.code}`);
   return {};
+}
+
+// before a restart: why the board can't restart this agent's Claude on another model, or null when it can. skip: no
+// Claude runs there at all, so it gets nothing typed; otherwise Claude (or another app) runs but can't be restarted.
+export async function restartBlock(address) {
+  const j = await terminal(address);
+  const app = otherApp(j);
+  if (app) return { reason: `it runs ${app}, with its own model` };
+  if (!runsClaude(j)) return { reason: `it doesn't run Claude Code (${j?.foreground?.name ?? "no program"})`, skip: true };
+  if (programIsClaude(j)) return { reason: "its program is Claude itself, not a shell" };
+  return null;
 }
 
 // a hand-out or reviewer round: a new Claude with the run's model and effort, then the prompt; -> {}. An agent on

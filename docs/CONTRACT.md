@@ -250,10 +250,10 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 
   A ticket overrides them with the task labels `model-sonnet|model-opus|model-haiku` and
   `effort-low|effort-medium|effort-high` (dash, no colon); cards show those as chips. The chip tags are hidden on
-  the manager: the board doesn't set the manager's model (its rounds still use `/clear`).
-- **Restart per hand-out and reviewer round.** The taskboard never types `/model` or `/effort` (both save their
+  the manager: it always runs on Opus (see "Manager" below).
+- **Restart per hand-out and reviewer round** (and a manager's messages round when it isn't on Opus). The taskboard never types `/model` or `/effort` (both save their
   value to `~/.claude/settings.json`, which the board must never write). Instead it ends the agent's Claude by
-  typing `/exit` (`hc keys`), waits until the terminal's foreground program is no longer Claude, types
+  typing `/exit` (`hc keys`), waits until Claude no longer runs there (foreground and status, see below), types
   `claude --model <x> [--effort <y>]` + Enter into the shell left behind (`hc keys`, one key per character: `hc send`
   would wrap the text in `<hc>` tags), waits until Claude reports idle, writes `model_now=<x>`, then sends the
   prompt (`hc send`). The restart replaces `/clear`.
@@ -276,9 +276,17 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
     says; the chip shows the reviewer as `opus` and its model tag is not clickable. Effort as for any ticket: the
     ticket's `effort-*` label, then the reviewer's `effort` label, then default (the reviewer is not counted
     against the Opus cap).
-  - Manager: runs on Opus and is never restarted by the board (its rounds are `/clear` + prompt). The "+ Agent"
-    form starts a manager with `--model opus` whatever model is picked, and its chip menu offers no model choice
-    (`models.js` `fixedModel`, as for the reviewer). Were the board ever to restart it, it would use `opus` too.
+  - Manager: runs on Opus. The "+ Agent" form starts a manager with `--model opus` whatever model is picked, and
+    its chip menu offers no model choice (`models.js` `fixedModel`, as for the reviewer). A messages round on a
+    manager whose `model_now` label is `opus` is `/clear` + prompt; otherwise (another model, or no label: started
+    by hand) the round restarts its Claude with `--model opus [--effort <its effort label>]` and then sends the
+    prompt (`models.js` `managerRun`). The round starts with a fresh context either way, so nothing is lost. A
+    manager that can't be restarted (another app, or Claude is the terminal's own program, not a shell) gets
+    `/clear` + prompt on its model, with a one-time warning; a failed restart rests the messages rounds for 90 s.
+  - Claude counts as running when the terminal's foreground program is `claude` **or** Claude Code reports as its
+    app (`hc get` `status.app`). A tab the "+ Agent" form opens shows the inner `powershell` as foreground while
+    Claude runs (herdr wraps the argv in a second shell), so only the status tells there. A terminal whose own
+    program is Claude is refused before `/exit` (the restart would end the terminal).
   - A failed restart gives a handed-out task back (`claim.py --release`) and rests the agent for 90 s; a failed
     reviewer start leaves the task in Agent Review and rests the reviewer for 90 s.
   - **Not back to the releaser (TASK-83):** every release marks the task `released-<agent>` (section 13a). The

@@ -7,6 +7,7 @@
 //   - at a hand-out: claim.py's line "model=<x> effort=<y>" (it applies the override and the Opus cap); a claim.py
 //     without that line falls back to override, then agent default.
 //   - at a reviewer round: the ticket's override, then the reviewer's default (no cap: the reviewer isn't counted).
+//   - at a manager's messages round: Opus; restarted only when model_now isn't Opus (managerRun).
 // The board applies them by restarting the agent's Claude with `claude --model <x> [--effort <y>]` (data.js
 // restartClaude), never by typing /model or /effort: both save their value to ~/.claude/settings.json. It then
 // writes the label model_now=<x>, so the chip shows what the agent runs now.
@@ -54,6 +55,13 @@ export const REVIEWER_MODEL = "opus";
 // roles whose model is not a choice: the reviewer and the manager always run on Opus (+ Agent form, chip menu);
 // null for every other role
 export const fixedModel = (role) => (role === "reviewer" || role === "manager" ? REVIEWER_MODEL : null);
+
+// the manager's messages round: Opus with the manager's effort label. restart: the board restarts its Claude first,
+// because the label model_now doesn't say Opus (another model, or not set: started by hand); else /clear as before.
+export function managerRun(labels) {
+  const run = { model: REVIEWER_MODEL, effort: agentEffort(labels) ?? "default" };
+  return { run, restart: agentModelNow(labels) !== run.model };
+}
 export function reviewerRun(task, labels) {
   return { ...runFor(task, labels), model: REVIEWER_MODEL };
 }
