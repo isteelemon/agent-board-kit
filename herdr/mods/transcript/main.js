@@ -10,10 +10,10 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextareaState, Textarea, TextView } from "gpui-base";
 import { readFile } from "fs/promises";
-import { props, run, hc, home, readTextFile, checking, theme, panes, terminals, watchFolder, focused } from "herdr";
+import { props, run, hc, exec, home, readTextFile, checking, theme, panes, terminals, watchFolder, focused } from "herdr";
 import {
   newTranscript, feed, toolSummary, toolLabel, toolDetail, resultSummary,
-  todoMarkdown, readDialog, answersOnly,
+  todoMarkdown, readDialog, answersOnly, firstPid,
 } from "./parse.js";
 
 const PAGE = 120;
@@ -102,6 +102,7 @@ export default class Transcript extends View {
     this.tx = newTranscript();
     this.path = null;
     this.error = null;
+    this.childPid = new Map(); // shell pid -> its Claude's pid, for tabs whose foreground is a shell (claudePid)
     this.open = new Set(); // expanded item ids
     this.limit = PAGE;
     this.dialog = null;
@@ -158,6 +159,23 @@ export default class Transcript extends View {
     });
   }
 
+  // Claude's own pid in the terminal, or null. The foreground when it is Claude. In a tab herdr's tab.new opened (the
+  // taskboard's "+ Agent" form) the argv runs inside a second powershell, and the foreground shows that shell while
+  // Claude runs; there Claude is the shell's child, found once per shell and kept until its session file is gone (a
+  // restart starts a new Claude under the same shell).
+  async claudePid(info) {
+    const fg = info.foreground;
+    if (!fg) return null;
+    if (/claude/i.test(fg.name || "")) return fg.pid;
+    if (info.status?.app !== "claude-code") return null;
+    if (this.childPid.has(fg.pid)) return this.childPid.get(fg.pid);
+    const r = await exec("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+      `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${Number(fg.pid)} AND Name='claude.exe'").ProcessId`], { timeout: 15000 });
+    const pid = firstPid(r?.stdout);
+    if (pid) this.childPid.set(fg.pid, pid);
+    return pid;
+  }
+
   // terminal -> claude pid -> ~/.claude/sessions/<pid>.json -> transcript.
   async resolve(cx) {
     const term = this.terminal;
@@ -166,13 +184,14 @@ export default class Transcript extends View {
       if (term !== this.terminal) return; // switched by update() meanwhile
       const info = JSON.parse((got && got.stdout) || "{}");
       this.info = info;
-      const fg = info.foreground;
-      if (!fg || !/claude/i.test(fg.name || "")) {
+      const pid = await this.claudePid(info);
+      if (term !== this.terminal) return;
+      if (!pid) {
         if (!this.path) this.error = "No Claude Code session in this terminal.";
         return;
       }
-      const raw = await readTextFile(`${slash(home())}/.claude/sessions/${fg.pid}.json`);
-      if (!raw) return;
+      const raw = await readTextFile(`${slash(home())}/.claude/sessions/${pid}.json`);
+      if (!raw) { this.childPid.delete(info.foreground?.pid); return; } // that Claude ended: look again next time
       const s = JSON.parse(raw);
       const dir = `${slash(home())}/.claude/projects/${slug(s.cwd)}`;
       const path = `${dir}/${s.sessionId}.jsonl`;

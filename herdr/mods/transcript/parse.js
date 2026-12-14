@@ -242,3 +242,10 @@ export function readDialog(screen) {
   const shown = lines.filter((l) => l.trim()).slice(-16).join("\n");
   return { options: options.slice(-6), screen: shown };
 }
+
+// The first process id in a command's output (one pid per line), or null.
+export function firstPid(stdout) {
+  const m = /\d+/.exec(String(stdout ?? ""));
+  const n = m ? Number(m[0]) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+}

@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { answersOnly } from "../herdr/mods/transcript/parse.js";
+import { answersOnly, firstPid } from "../herdr/mods/transcript/parse.js";
 
 const items = [
   { kind: "prompt", id: "p1", text: "q1" },
@@ -15,4 +15,10 @@ const items = [
 ];
 assert.deepStrictEqual(answersOnly(items).map((i) => i.id), ["p1", "a2", "p2", "p3", "a3"]);
 assert.deepStrictEqual(answersOnly([]), []);
+// Claude's pid from the child-process lookup (transcript main.js claudePid)
+assert.strictEqual(firstPid("23040\r\n"), 23040);
+assert.strictEqual(firstPid("23040\r\n23100\r\n"), 23040);
+assert.strictEqual(firstPid(""), null);
+assert.strictEqual(firstPid(undefined), null);
+assert.strictEqual(firstPid("0"), null);
 console.log("answers ok");

@@ -287,6 +287,9 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
     app (`hc get` `status.app`). A tab the "+ Agent" form opens shows the inner `powershell` as foreground while
     Claude runs (herdr wraps the argv in a second shell), so only the status tells there. A terminal whose own
     program is Claude is refused before `/exit` (the restart would end the terminal).
+  - The answers view (`transcript` mod) finds the session through Claude's pid (`~/.claude/sessions/<pid>.json`).
+    Where the foreground is that inner shell, it takes the shell's `claude.exe` child (one `Get-CimInstance` call,
+    kept until that session file is gone), so form-started agents show their answers too.
   - A failed restart gives a handed-out task back (`claim.py --release`) and rests the agent for 90 s; a failed
     reviewer start leaves the task in Agent Review and rests the reviewer for 90 s.
   - **Not back to the releaser (TASK-83):** every release marks the task `released-<agent>` (section 13a). The
