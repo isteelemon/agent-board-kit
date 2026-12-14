@@ -26,8 +26,8 @@ export const agentEffort = (labels) => pick(labels?.[EFFORT_LABEL], EFFORTS);
 export const agentModelNow = (labels) => pick(labels?.[MODEL_NOW_LABEL], MODELS);
 
 // the chip menu's model and effort rows; the menu clears a label with "" (Sonnet / Claude's default effort).
-// The reviewer's model is fixed (REVIEWER_MODEL): its menu offers no model choice.
-export const modelChoices = (role) => (role === "reviewer" ? [] : MODELS);
+// Reviewer and manager run on a fixed model (fixedModel): their menu offers no model choice.
+export const modelChoices = (role) => (fixedModel(role) ? [] : MODELS);
 
 // a ticket's override labels -> { model, effort } (null where the ticket sets none)
 export function taskOverride(task) {
@@ -51,6 +51,9 @@ export function runFor(task, labels) {
 // the reviewer's round: always Opus, whatever the ticket's model-* label or the reviewer's chip says (TASK-84).
 // Effort as for any ticket: the ticket's effort-* label, else the reviewer's effort label, else default.
 export const REVIEWER_MODEL = "opus";
+// roles whose model is not a choice: the reviewer and the manager always run on Opus (+ Agent form, chip menu);
+// null for every other role
+export const fixedModel = (role) => (role === "reviewer" || role === "manager" ? REVIEWER_MODEL : null);
 export function reviewerRun(task, labels) {
   return { ...runFor(task, labels), model: REVIEWER_MODEL };
 }

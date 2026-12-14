@@ -33,7 +33,7 @@ import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedT
 import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey, waitingCount } from "./stories.js";
-import { reviewerRun, REVIEWER_MODEL, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
+import { reviewerRun, REVIEWER_MODEL, fixedModel, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { ROLES, EFFORT_CHOICES, AGENT_COUNTS, folderChoices, newForm, formProblem, effectiveModel, effectiveCount, single, cleanFolder } from "./newagent.js";
 import { MODELS } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
@@ -488,13 +488,13 @@ export default class Taskboard extends View {
       .bg(on ? "#2a2214" : "#00000000").font_family(MONO).text_size(11).text_color(on ? C.accent : dim ? C.dim : C.soft)
       .cursor_pointer().hover((st) => st.opacity(0.85)).on_click((_e, cx) => { cx.stop_propagation(); go(cx); }).child(label);
     const row = (label, ...kids) => h_flex().gap(6).items_center().flex_wrap().child(div().w(52).flex_none().child(mono(10, C.dim, label))).children(kids);
-    const reviewer = f.role === "reviewer";
+    const fixed = fixedModel(f.role); // reviewer and manager: Opus, not a choice
     return v_flex().id("tb-agent-form").w_full().flex_none().gap(6).p(8).rounded(6).border(1).border_color(C.line).bg(C.strip)
       .child(row("FOLDER", Input.new(this.folderInput).id("tb-form-folder").w(420).h(22).px(6).rounded(5).border(1).border_color(C.line).bg(C.raised).text_size(11).text_color(C.text)))
       .when(folders.length > 0, (el) => el.child(row("", ...folders.map((d, i) => seg(`tb-form-dir-${i}`, d, cleanFolder(f.folder).toLowerCase() === d.toLowerCase(), () => this.setFolder(d))))))
       .child(row("ROLE", ...ROLES.map(([v, l]) => seg(`tb-form-role-${v || "off"}`, l, f.role === v, (cx) => { f.role = v; cx.notify(); }))))
-      .child(row("MODEL", ...MODELS.map((m) => seg(`tb-form-model-${m}`, m, effectiveModel(f) === m, (cx) => { if (!reviewer) { f.model = m; cx.notify(); } }, reviewer)),
-        ...(reviewer ? [mono(10, C.dim, "the reviewer always runs on Opus")] : [])))
+      .child(row("MODEL", ...MODELS.map((m) => seg(`tb-form-model-${m}`, m, effectiveModel(f) === m, (cx) => { if (!fixed) { f.model = m; cx.notify(); } }, !!fixed)),
+        ...(fixed ? [mono(10, C.dim, `the ${f.role} always runs on Opus`)] : [])))
       .child(row("EFFORT", ...EFFORT_CHOICES.map((e) => seg(`tb-form-effort-${e}`, e, f.effort === e, (cx) => { f.effort = e; cx.notify(); }))))
       .child(row("COUNT", ...AGENT_COUNTS.map((n) => seg(`tb-form-count-${n}`, String(n), effectiveCount(f) === n, (cx) => { if (!single(f.role)) { f.count = n; cx.notify(); } }, single(f.role))),
         ...(single(f.role) ? [mono(10, C.dim, "there is one reviewer and one manager")] : [])))

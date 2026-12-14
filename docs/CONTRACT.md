@@ -276,8 +276,9 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
     says; the chip shows the reviewer as `opus` and its model tag is not clickable. Effort as for any ticket: the
     ticket's `effort-*` label, then the reviewer's `effort` label, then default (the reviewer is not counted
     against the Opus cap).
-  - Manager: started on Opus by hand and never restarted by the board (its rounds are `/clear` + prompt). Were the
-    board ever to restart it, it would use `opus` too.
+  - Manager: runs on Opus and is never restarted by the board (its rounds are `/clear` + prompt). The "+ Agent"
+    form starts a manager with `--model opus` whatever model is picked, and its chip menu offers no model choice
+    (`models.js` `fixedModel`, as for the reviewer). Were the board ever to restart it, it would use `opus` too.
   - A failed restart gives a handed-out task back (`claim.py --release`) and rests the agent for 90 s; a failed
     reviewer start leaves the task in Agent Review and rests the reviewer for 90 s.
   - **Not back to the releaser (TASK-83):** every release marks the task `released-<agent>` (section 13a). The
