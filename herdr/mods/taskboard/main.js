@@ -3,8 +3,9 @@
 // (tools/comms_peek.py says when, manager/COMMS.md says how) and otherwise stays the owner's partner, so a finished
 // task no longer clears its context. Pool workers never see messages. Two parts, by props().part:
 //   "strip"  the slim bar over the board: Board / Stories switch, Answers / Terminal switch (which one the stack
-//            `lower` under the board shows, shared taskboard.lower, ctrl-shift-y flips it), what waits for the owner,
-//            reviewer and manager, and the Manager switch. Always shown, so it runs the automatic side while Manager is on:
+//            `lower` under the board shows, shared taskboard.lower, ctrl-shift-y flips it;
+//            left out on a tab without a terminal, pagetab.js), what waits for the owner, reviewer and manager, and
+//            the Manager switch. Always shown, so it runs the automatic side while Manager is on:
 //              - hands out free Ready tasks to free pool workers (claim.py, then a restart of the worker's Claude
 //                with the model and effort claim.py names, and a one-line prompt),
 //              - gives the reviewer one Agent Review task per round (a restart of its Claude with the ticket's model
@@ -30,7 +31,8 @@ import { View, div } from "gpui-kit";
 import CardView from "./card.js";
 import { hasEditor, openInEditor } from "./notes.js";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
-import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking, openOverlay } from "herdr";
+import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking, openOverlay, focused } from "herdr";
+import { isPageTab } from "./pagetab.js";
 import { planNames, planTabNames } from "./names.js";
 import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedText } from "./waiting.js";
 import { sections, noJira } from "./themes.js";
@@ -146,6 +148,7 @@ export default class Taskboard extends View {
     this.form = null; // board: the open "+ Agent" form {folder, role, model, effort, count} (newagent.js), or null
     this.folderInput = null; // board: the form's folder field
     this.starting = false; // board: an agent is being started
+    this.page = null; // strip: the open tab is a page without a terminal (pagetab.js); null before the first look
     if (this.part === "strip") {
       this.limitInput = InputState.new({ placeholder: "min", value: String(effectiveLimit(shared(WAIT_LIMIT), 5)) });
       this.limitInput.on("change", () => { // a valid number is kept; anything else leaves the old limit in force
@@ -572,7 +575,6 @@ export default class Taskboard extends View {
       const path = reviewNote(this.cfg, id);
       const here = !obsidian && await hasEditor();
       const r = here ? await openInEditor(path) : await openInObsidian(this.cfg, path);
-      if (r.ok && here) this.showLower("terminal"); // the editor's tab shows in the block of the open tab
       this.say(r.ok ? `${id} review → ${here ? "editor" : "Obsidian"}` : `${id}: ${r.why}`, !r.ok);
       cx.notify();
     });
@@ -585,9 +587,24 @@ export default class Taskboard extends View {
   // the stack under the board: answers view (default) or the open tab's terminal. herdr keeps the stack's choice
   // itself; the shared key only tells the strip which tab to underline.
   lowerShown() { return shared(LOWER) === "terminal" ? "terminal" : "answers"; }
+  // On a page tab (pagetab.js) there is nothing to switch: the stack shows the tab, the owner's choice stays as it was.
   showLower(which) {
+    if (this.onPage()) return;
     run("layout.select", { stack: LOWER_STACK, child: LOWER_CHILD[which] });
     if (this.lowerShown() !== which) setShared(LOWER, which);
+  }
+  onPage() { return isPageTab(focused()?.tab, panes()); }
+  // strip, on every draw: entering a page tab shows it in the stack, leaving it brings the owner's choice back
+  followTab(cx) {
+    const page = this.onPage();
+    if (checking() || page === this.page) return;
+    const first = this.page === null;
+    this.page = page;
+    if (first && !page) return;
+    cx.spawn(async (cx) => { // commands run after the draw
+      await cx.sleep(0);
+      run("layout.select", { stack: LOWER_STACK, child: LOWER_CHILD[this.onPage() ? "terminal" : this.lowerShown()] });
+    });
   }
   showBoard() { if (this.storiesShown()) setShared(VIEW, "columns"); }
   showStories(open) {
@@ -611,10 +628,10 @@ export default class Taskboard extends View {
 
   // ---- drawing ------------------------------------------------------------------------------------------------
 
-  render() {
+  render(cx) {
     if (this.cardView) return this.cardView.render();
     if (this.cfg && !this.cfg.ok) return this.part === "strip" ? this.unconfiguredStrip() : this.unconfiguredBoard();
-    if (this.part === "strip") return this.strip();
+    if (this.part === "strip") { this.followTab(cx); return this.strip(); }
     return this.ok && shared(VIEW) === "stories" ? this.stories() : this.board();
   }
 
@@ -665,6 +682,7 @@ export default class Taskboard extends View {
     const comms = ok && !!this.cfg.comms;
     const stories = shared(VIEW) === "stories";
     const lower = this.lowerShown();
+    const page = this.onPage();
     const tab = (id, label, on, extra, go) => h_flex().id(`tb-${id}`).h_full().flex_none().px(10).gap(6).items_center().relative()
       .cursor_pointer().font_family(SANS).text_size(12).text_color(on ? C.text : C.muted).hover((st) => st.text_color(C.text))
       .on_click(go)
@@ -679,9 +697,10 @@ export default class Taskboard extends View {
         () => this.showBoard()))
       .child(tab("stories", "▤ Stories", stories, [], () => this.showStories()))
       .child(div().w(1).h(14).bg(C.line))
-      .child(tab("answers", "≡ Answers", lower === "answers", [], () => this.showLower("answers")))
-      .child(tab("terminal", "▭ Terminal", lower === "terminal", [], () => this.showLower("terminal")))
-      .child(div().w(1).h(14).bg(C.line))
+      .when(!page, (el) => el
+        .child(tab("answers", "≡ Answers", lower === "answers", [], () => this.showLower("answers")))
+        .child(tab("terminal", "▭ Terminal", lower === "terminal", [], () => this.showLower("terminal")))
+        .child(div().w(1).h(14).bg(C.line)))
       .when(owner > 0, (el) => el.child(pill(owner, "for your review", C.blocked)))
       .when(waiting > 0, (el) => el.child(pill(waiting, "waiting on you", C.blocked)))
       .when(comms && this.comms.length > 0, (el) => el.child(pill(this.comms.length, `new Agent_Comms ${this.comms.length === 1 ? "message" : "messages"}`, C.mgr)))
