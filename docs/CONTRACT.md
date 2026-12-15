@@ -152,7 +152,10 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 - Of the own mods only `taskboard` reads a `local.json` (required keys: `owner_name`, `board_dir`,
   `backlog_exe`). `transcript` holds no user values (the role label is the board's, the
   session files are Claude Code's under `~/.claude`), so it needs none and ignores the one install.py writes.
-- Details (every card) opens the card in the Backlog.md web view on `browser_port`. When the port doesn't
+- Details (every card) opens the card read-only in a dialog inside herdr (taskboard part `card`: `card.js`, text in
+  `cardtext.js`, test `tests/cardtext.test.mjs`), read with `backlog task view <id> --json` and kept current. herdr
+  can't show web pages in its window, so editing stays in the browser: **Edit in web view** there opens the card in the
+  Backlog.md web view on `browser_port`. When the port doesn't
   answer, the taskboard starts `backlog browser -p <port> --no-open` in the board folder as a herdr-core terminal
   without a pane (`hc run --bg --name board-web-view`), never with `--non-interactive` (that silently takes
   another port). The web view is for description and AC only; status moves and assignees stay with the
@@ -192,7 +195,11 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   `tests/theme-cases.json` (its Python twin `board/tools/theme_rule.py`, TASK-89, tests against it, shared by
   `claim.py` and `vault_sync.py` so the rule exists once in Python); test `tests/themes.test.mjs`.
 - The taskboard opens a review note at `<vault_dir>/<vault_backlog_folder>/Reviews/<TASK-n> review.md`
-  (only with a vault); the reviewer's role file writes it there.
+  (only with a vault); the reviewer's role file writes it there. With the mod `file-editor` installed (by the user,
+  not part of the kit) the note opens in herdr, in one editor tab named `Review notes` that later notes reuse
+  (`notes.js`), the strip switches to Terminal so the tab shows, and the card gets an extra **Obsidian** button.
+  Without that mod Open review opens Obsidian. The request asks for the rendered page (`preview: true` in the shared
+  key `file-editor.open`); an editor that doesn't know it shows the source.
 
 ## 6. Templates
 

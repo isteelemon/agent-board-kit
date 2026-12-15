@@ -15,19 +15,22 @@
 //            Handing out and watching cost no tokens: only reviews and messages wake an agent.
 //   "board"  the agents (+ Agent opens a form: folder, role, model, effort, count; it starts Claude in new tabs, one at a time, TASK-124; a click on a chip opens a menu: role, model, effort, TASK-125; on a worker's or the reviewer's chip the
 //            model and effort tags show its default, models.js) and eight columns, To Be Refined .. Done. Cards
-//            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (Obsidian, only with a
-//            vault), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
+//            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (only with a vault: in the
+//            mod file-editor when it is installed, notes.js, else Obsidian), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
 //            left stripe in the story colour; a chip row above the columns filters them by story (taskboard.storyFilter).
 //            With the strip's Stories tab or ctrl-shift-j (shared taskboard.view = "stories") the same part shows the Stories
 //            view instead: one folder per story card (label jira) with its progress, plus "No story"; a click
 //            opens the folder's cards with their status, a back button returns (stories.js has the rule).
-//            Every card: Details opens it in the Backlog.md web view (description and AC only; status and
-//            assignee stay with this board and claim.py), starting the web view if it isn't up.
+//            Every card: Details opens it read-only in a dialog (part "card", card.js); from there "Edit in web view"
+//            opens the Backlog.md web view (description and AC only; status and assignee stay with this board and
+//            claim.py), starting it if it isn't up.
 // User values (paths, owner name, status names, vault, Agent_Comms) come from local.json (data.js loadConfig).
 // Without it both parts show "not configured" and run nothing.
 import { View, div } from "gpui-kit";
+import CardView from "./card.js";
+import { hasEditor, openInEditor } from "./notes.js";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
-import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking } from "herdr";
+import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking, openOverlay } from "herdr";
 import { planNames, planTabNames } from "./names.js";
 import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedText } from "./waiting.js";
 import { sections, noJira } from "./themes.js";
@@ -40,7 +43,7 @@ import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, assignRole,
-  sendFresh, sendRun, restartBlock, send, nudgePrompt, launchAgent, setLabel, stamp, commsPrompt, commsPeek, configFrom, ensureBrowser, browserUrl,
+  sendFresh, sendRun, restartBlock, send, nudgePrompt, MOD, launchAgent, setLabel, stamp, commsPrompt, commsPeek, configFrom,
 } from "./data.js";
 
 const C = {
@@ -116,6 +119,8 @@ const oldest = (list) => list.slice().sort((a, b) => String(a.updatedAt ?? a.cre
 export default class Taskboard extends View {
   init(_props, cx) {
     this.part = _props?.part ?? props()?.part ?? "board";
+    if (this.part === "card") { this.cardView = new CardView(this, C); this.cardView.init(cx, SAMPLE_CFG); return; }
+    this.editor = false; // board: the mod file-editor is installed, review notes open in herdr
     this.cfg = null; // loadConfig(): {ok: true, ...} once read; {ok: false, why} when not configured
     this.tasks = [];
     this.themes = []; // themes.json (themes.js): section order, titles, colours
@@ -141,7 +146,6 @@ export default class Taskboard extends View {
     this.form = null; // board: the open "+ Agent" form {folder, role, model, effort, count} (newagent.js), or null
     this.folderInput = null; // board: the form's folder field
     this.starting = false; // board: an agent is being started
-    this.opening = null; // board: the task id whose Details click is opening (or starting) the web view
     if (this.part === "strip") {
       this.limitInput = InputState.new({ placeholder: "min", value: String(effectiveLimit(shared(WAIT_LIMIT), 5)) });
       this.limitInput.on("change", () => { // a valid number is kept; anything else leaves the old limit in force
@@ -163,6 +167,7 @@ export default class Taskboard extends View {
       if (this.limitInput && shared(WAIT_LIMIT) == null) { this.fillingInput = true; this.limitInput.set_value(String(this.cfg.waitingLimit)); this.fillingInput = false; } // the config default, not stored as the owner's choice
       this.watch(cx);
       this.refresh(cx);
+      if (this.part === "board") { this.editor = await hasEditor(); cx.notify(); }
       if (this.part === "strip" && this.cfg.comms) { this.watchComms(cx); this.peekComms(cx); }
     });
     cx.timer.every(1000, (cx) => {
@@ -558,25 +563,17 @@ export default class Taskboard extends View {
     cx.notify();
   }
 
-  // Details: the card in the Backlog.md web view, in the default browser. Starts the web view first if its port
-  // doesn't answer (data.js ensureBrowser); one start at a time, later clicks wait for it.
-  details(cx, t) {
-    if (this.opening) { this.say(`Starting the web view for ${this.opening}…`); cx.notify(); return; }
-    this.opening = t.id;
-    this.say(`${t.id}: opening the web view…`);
-    cx.notify();
+  // Details: the card, read-only, in a dialog (card.js)
+  details(t) { openOverlay({ mod: MOD, kind: "dialog", width: 900, height: 0.88, props: { part: "card", id: t.id } }); }
+
+  // Open review: the note in herdr's editor tab under the board, or in Obsidian (no editor, or asked for)
+  openReview(cx, id, obsidian = false) {
     cx.spawn(async (cx) => {
-      const sleep = (ms) => new Promise((done) => cx.timer.after(ms, () => done()));
-      try {
-        const r = await ensureBrowser(this.cfg, sleep);
-        if (r.ok) {
-          cx.open_url(browserUrl(this.cfg, t.id));
-          this.say(`${t.id} → web view${r.started ? ` (started on port ${this.cfg.browserPort})` : ""}`);
-        } else this.say(`Details ${t.id}: ${r.why}`, true);
-      } catch (e) {
-        this.say(`Details ${t.id}: ${e.message ?? e}`, true);
-      }
-      this.opening = null;
+      const path = reviewNote(this.cfg, id);
+      const here = !obsidian && await hasEditor();
+      const r = here ? await openInEditor(path) : await openInObsidian(this.cfg, path);
+      if (r.ok && here) this.showLower("terminal"); // the editor's tab shows in the block of the open tab
+      this.say(r.ok ? `${id} review → ${here ? "editor" : "Obsidian"}` : `${id}: ${r.why}`, !r.ok);
       cx.notify();
     });
   }
@@ -615,6 +612,7 @@ export default class Taskboard extends View {
   // ---- drawing ------------------------------------------------------------------------------------------------
 
   render() {
+    if (this.cardView) return this.cardView.render();
     if (this.cfg && !this.cfg.ok) return this.part === "strip" ? this.unconfiguredStrip() : this.unconfiguredBoard();
     if (this.part === "strip") return this.strip();
     return this.ok && shared(VIEW) === "stories" ? this.stories() : this.board();
@@ -812,19 +810,16 @@ export default class Taskboard extends View {
       actions.push(this.btn(`ok-${t.id}`, "Seen ✓", "ok", (cx) => this.edit(cx, t, "done", ["--append-notes", `Seen by ${owner} on ${stamp()}.`])));
     } else if (is("owner_review")) {
       if (note) {
-        actions.push(this.btn(`rv-${t.id}`, "Open review", "go", (cx) => cx.spawn(async (cx) => {
-          const r = await openInObsidian(cfg, note);
-          this.say(r.ok ? `${t.id} review → Obsidian` : `${t.id}: ${r.why}`, !r.ok);
-          cx.notify();
-        })));
+        actions.push(this.btn(`rv-${t.id}`, "Open review", "go", (cx) => this.openReview(cx, t.id)));
       }
       actions.push(this.btn(`ok-${t.id}`, `${S.done} ✓`, "ok", (cx) => this.edit(cx, t, "done", ["--remove-label", "rework", "--append-notes", `Approved by ${owner} on ${stamp()}.`])));
       const where = note ? `the "${owner} feedback" section in [[${t.id} review]] and ` : "";
       actions.push(this.btn(`sb-${t.id}`, "Send back", "plain", (cx) => this.edit(cx, t, "ready",
         ["-a", "", "--add-label", "rework", ...clearMarks(t), "--append-notes", `Review findings (${owner}, ${stamp()}): sent back by ${owner}. Read ${where}the latest notes here; ask with -s "${S.waiting}" if it is unclear.`], "sent back")));
     }
+    if (is("owner_review") && note && this.editor) actions.push(this.btn(`ob-${t.id}`, "Obsidian", "plain", (cx) => this.openReview(cx, t.id, true)));
     if (agent && (is("in_progress") || is("waiting"))) actions.push(this.btn(`go-${t.id}`, "Go to agent", "plain", () => this.goTo(agent.address)));
-    actions.push(this.btn(`dt-${t.id}`, this.opening === t.id ? "Details…" : "Details", "plain", (cx) => this.details(cx, t)));
+    actions.push(this.btn(`dt-${t.id}`, "Details", "plain", () => this.details(t)));
 
     const open = this.expanded.has(t.id);
     const bg = is("waiting") ? C.waitBg : is("owner_review") ? C.ownerBg : C.card;

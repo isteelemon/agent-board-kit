@@ -90,9 +90,10 @@ Exit codes: 0 done, 3 done but something needs attention, 1 error, 2 usage or co
 stops it before anything is written; a step that fails during `--apply` (e.g. `backlog init`) stops it there,
 and a re-run after the fix finishes the job.
 
-## Card details in the web view
+## Card details and the web view
 
-Every card on the task board has a **Details** button. It opens the card in Backlog.md's own web view
+Every card on the task board has a **Details** button. It shows the card read-only inside herdr. **Edit in web view**
+there opens it in Backlog.md's own web view
 (`backlog browser`) in your default browser, at `http://127.0.0.1:<browser_port>/board/<TASK-n>` (config key
 `browser_port`, default 6420). If the web view isn't running, the first click starts it in the board folder (a
 herdr-core terminal without a pane, `hc read board-web-view` shows its output) and opens the page once it
