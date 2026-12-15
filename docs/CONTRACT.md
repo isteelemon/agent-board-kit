@@ -230,7 +230,9 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   buttons; draggable), the taskboard strip, then the taskboard board part over the stack `lower`, which shows
   one of two blocks: the answers view (default) or the agents' terminals (block `work`: the active tab, pane
   headers by herdr's own `pane` mod). The strip's **Answers / Terminal** tabs switch it (`layout.select`,
-  shared `taskboard.lower`, 2026-12-11). The answers view
+  shared `taskboard.lower`, 2026-12-11). On a tab with mod panes and no terminal (a usage page, review notes) the
+  two tabs are left out, their commands do nothing and the stack shows the tab; leaving it brings the last choice
+  back (taskboard `pagetab.js`, test `tests/pagetab.test.mjs`). The answers view
   (`transcript`, block `answers`, no props: it follows the agent of the open tab via `focused()`, placeholder
   when the tab has no agent; per turn only the prompt and the agent's last text message, no thinking, tool
   calls or in-between text; message box, Stop and permission buttons act on the followed agent; props
