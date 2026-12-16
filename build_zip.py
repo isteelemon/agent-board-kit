@@ -24,7 +24,7 @@ from pathlib import Path
 KIT = Path(__file__).resolve().parent
 
 # what a kit consists of (CONTRACT.md section 1); anything else at the top level stays out
-TOP_FILES = ["README.md", "RECIPE.md", "install.py", "build_zip.py", "config.example.json", ".gitattributes"]
+TOP_FILES = ["README.md", "RECIPE.md", "THIRD_PARTY.md", "install.py", "build_zip.py", "config.example.json", ".gitattributes"]
 TOP_DIRS = ["docs", "herdr", "board", "claude"]
 
 # personal or generated files that never ship, wherever they are

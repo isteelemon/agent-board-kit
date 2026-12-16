@@ -14,6 +14,7 @@ README.md                 what the kit is, prerequisites
 RECIPE.md                 install brief for the receiver's agent (herdr sharing format)
 install.py                renders and installs everything; dry run by default
 build_zip.py              builds the zip to send
+THIRD_PARTY.md            mods by other people: source, commit, licence, our change
 config.example.json       example user config (neutral values)
 docs/CONTRACT.md          this file
 githooks/pre-push         repo only, not in the zip: deny-word check before a push (section 10)
@@ -24,6 +25,8 @@ herdr/
   layouts/board.json
   mods/taskboard/         own mod: board view (columns and Stories) and strip
   mods/transcript/        own mod: the answers view (follows the agent in the open tab)
+  mods/agent-usage/       by others (THIRD_PARTY.md): usage page
+  mods/file-editor/       by others (THIRD_PARTY.md): review notes inside herdr
   keys.add.json           only the shortcuts the kit adds (section 7)
 
 board/
@@ -35,6 +38,8 @@ board/
   tools/jira_fetch.py         fetch open stories from the Jira API (token from the credential store), then import_jira_csv.py
   tools/theme_rule.py         the theme and story rule, shared by claim.py and vault_sync.py (section 5)
   templates/config.yml.tmpl
+  templates/themes.json.tmpl  starter themes (valid JSON, no placeholders)
+  templates/vault/            starter vault: *.tmpl is rendered, other files are copied (Obsidian's own {{title}})
   templates/manager/MANAGER.md.tmpl
   templates/manager/REVIEWER.md.tmpl
   templates/manager/COMMS.md.tmpl
@@ -56,6 +61,8 @@ The three role files sit in `templates/manager/` because they are installed to `
 | `herdr/mods/<mod>/` | `~/.config/herdr-app/mods/<mod>/`, plus a rendered `local.json` per board mod (section 5) |
 | `herdr/keys.add.json` | merged into `~/.config/herdr-app/keys.json` |
 | `board/tools/*.py` | `<board_dir>/tools/` |
+| `board/templates/themes.json.tmpl` | `<board_dir>/themes.json`, only if missing; the owner's file afterwards (not in the install record) |
+| `board/templates/vault/` | `<vault_dir>/`, only if it is new or holds at most one note; the owner's notes afterwards (not in the install record) |
 | `board/templates/config.yml.tmpl` | `<board_dir>/backlog/config.yml` |
 | `board/templates/manager/*.md.tmpl` | `<board_dir>/manager/*.md` (`COMMS.md` only with Agent_Comms on) |
 | `claude/hooks/*.sh` | `~/.claude/hooks/` (`agent-comms-check.sh` only with Agent_Comms on) |
@@ -76,6 +83,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | --- | --- | --- | --- |
 | `owner_name` | string | the person who owns the board, as shown in texts | `"Alex"` |
 | `owner_short` | string | lowercase short name (file names, Agent_Comms addressing) | `"alex"` |
+| `projects` | list of strings | clients or projects named at the first install: one theme each in a new `themes.json`, one folder each in a starter vault; not read afterwards | default `[]` |
 | `board_dir` | path | the Backlog.md board folder (`BACKLOG_CWD`) | `"C:/Users/alex/agent-board"` |
 | `worktree_root` | path | where agents create git worktrees | `"C:/git/wt"` |
 | `python` | path or command | Python 3.12 used by hooks and mods | `"python"` |
@@ -232,13 +240,18 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   headers by herdr's own `pane` mod). The strip's **Answers / Terminal** tabs switch it (`layout.select`,
   shared `taskboard.lower`, 2026-12-11). On a tab with mod panes and no terminal (a usage page, review notes) the
   two tabs are left out, their commands do nothing and the stack shows the tab; leaving it brings the last choice
-  back (taskboard `pagetab.js`, test `tests/pagetab.test.mjs`). The answers view
+  back (taskboard `pagetab.js`, test `tests/pagetab.test.mjs`). While the tab shows the mod `agent-usage` the strip also
+  hides the block `taskboard`, so the page has the whole height. Only the strip selects a child of `lower` or hides
+  `taskboard`: a second mod doing it acted late and undid the strip (2026-12-15). The answers view
   (`transcript`, block `answers`, no props: it follows the agent of the open tab via `focused()`, placeholder
   when the tab has no agent; per turn only the prompt and the agent's last text message, no thinking, tool
   calls or in-between text; message box, Stop and permission buttons act on the followed agent; props
   `{ follow: "<pickup role>" }` would pin it to a role instead). Kit mods used: `taskboard`, `transcript`;
   the other two are herdr's built-ins. The board block is always shown; there is no office.
-- `keys.add.json` holds only the two added shortcuts, in herdr's `keys.json` shape (`"global"` section):
+- Mods by other people (`agent-usage`, `file-editor`) get no `local.json` (`VENDORED_MODS` in install.py); change them only
+  as `THIRD_PARTY.md` says.
+- `keys.add.json` holds only the added shortcuts, in herdr's `keys.json` shape: the editor's own sections
+  (`mod:file-editor`, they count only inside it), `alt-shift-u` → the usage page as a dialog, and
   `ctrl-shift-j` → `taskboard.toggle` (status columns ↔ Stories view), `ctrl-shift-y` →
   `taskboard.lower` (Answers ↔ Terminal, same as the strip tabs). A key the user already binds to something else is not replaced: install.py
   reports it and asks for `--replace-key <key>`. A kit shortcut dropped from `keys.add.json` is removed on the
@@ -318,10 +331,12 @@ stays in the kit's git history (last commit with them: the parent of the TASK-11
 ## 9. Install rules
 
 - **Dry run by default:** `python install.py` prints every file it would write, merge or skip. `--apply`
-  writes. Re-running is safe: a second `--apply` changes nothing.
+  writes. Re-running is safe: a second `--apply` changes nothing. A run that asked the questions offers to install at
+  its end, so nobody answers them twice.
 - **Never overwrite user files.** A target that exists and differs is skipped and reported. Merges:
   - `keys.json`: add missing keys only (section 7).
-  - `~/.claude/settings.json`: add the hook entries that are not there yet; leave all others.
+  - `~/.claude/settings.json`: add the hook entries that are not there yet, and `statusLine` (Agent usage) if there is
+    none and Node.js is installed; leave all others.
   - `~/.claude/CLAUDE.md`: the board section goes between `<!-- agent-board:start -->` and
     `<!-- agent-board:end -->`. Missing markers: append. Present: replace only what is between them.
   - `config.yml`: a board that already exists keeps its file; missing statuses are reported, not added.
@@ -333,7 +348,10 @@ stays in the kit's git history (last commit with them: the parent of the TASK-11
   its hash, plus the shortcuts and hook entries it added. A file counts as the kit's only while it still has
   that hash: an update replaces it, `--uninstall` removes it; a changed one is skipped and reported.
   Kit files a later install no longer has (a feature switched off) are removed if unchanged.
-- **Flags:** `--config <file>`, `--replace-key <key>` (repeatable), `--uninstall`,
+- **Programs:** every run lists the programs the kit needs; a missing required one is reported, not installed.
+  `--get-backlog` downloads Backlog.md from the npm registry and writes it only if its sha512 matches
+  `BACKLOG_SHA512` (change version and hashes together, from `https://registry.npmjs.org/backlog.md-<platform>/<version>`).
+- **Flags:** `--check` (only that list), `--get-backlog`, `--config <file>`, `--replace-key <key>` (repeatable), `--uninstall`,
   `--home <dir>` (a test profile: every `~` target goes under `<dir>`, the user environment and the scheduled
   task are left alone), `--no-check` (skip `herdr-app check`). Exit codes: 0 done, 3 done but something
   needs attention, 1 error, 2 usage or config error.
@@ -386,7 +404,8 @@ file is missing. `python -I githooks/deny_scan.py --all` runs the same scan over
 ## 12. Prerequisites (for the user)
 
 herdr-app 0.1.21 and hc 0.1.23 (herdr.dev), Python 3.12, Claude Code, Backlog.md 1.57.4 standalone exe, Git
-(Git Bash on Windows). Optional: an Obsidian vault, a shared folder for Agent_Comms.
+(Git Bash on Windows). For the Agent usage page Node.js 18 or newer. Optional: an Obsidian vault, a shared folder for
+Agent_Comms.
 
 ## 13. Model and effort per hand-out
 

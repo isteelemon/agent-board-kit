@@ -1,6 +1,7 @@
 {
   "owner_name": "Alex",
   "owner_short": "alex",
+  "projects": [],
   "board_dir": "C:/Users/alex/agent-board",
   "worktree_root": "C:/git/wt",
   "python": "python",

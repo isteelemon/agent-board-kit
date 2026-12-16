@@ -1,0 +1,24 @@
+# How this vault works
+
+For {{OWNER_NAME}} and every agent that writes here.
+
+## Where a note goes
+
+| Note | Folder | Name |
+| --- | --- | --- |
+| Context of one client or project | `Projects/<name>/` | `<name>`, plus a note per topic |
+| A decision with its reasons | `Decisions/` | `YYYY-MM-DD <what was decided>` |
+| How something recurring is done | `Processes/` | `<process>` |
+
+Templates for all three are in `Templates/` (Obsidian: Settings > Core plugins > Templates, folder `Templates`).
+
+## Rules
+
+- **Board and vault:** a card on the board carries a neutral title and a link such as `[[Note]]`. Findings, reasons and
+  client context go into the note, never onto the card.
+- **Write as you go:** a decision, a trap, an outcome. Update the note that exists before you create another one.
+- **Link:** every note links at least its project note.
+- **Keep clients apart:** what belongs to one client stays in that client's project folder.
+- **No secrets:** no passwords, tokens or personal data. Follow the rules of the client and of your employer on what may
+  be stored here and what an agent may read.
+- **`{{VAULT_BACKLOG_FOLDER}}/` is generated.** Only the *Vault notes* section of a task note is yours to write.

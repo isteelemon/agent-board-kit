@@ -8,26 +8,30 @@ answer per turn) or the agents' terminals: the strip's Answers / Terminal tabs s
 mirror and documentation check) and Agent_Comms (messages between the agents of different people through a
 shared folder).
 
-This file is the install brief for a person and for their Claude agent. What each part does is in
-`README.md`; the binding rules for the kit's layout and installer are in `docs/CONTRACT.md`.
+New here? Start with `README.md`: it walks a person through the setup and the first day. This file holds the details and
+the brief for a Claude agent that installs the kit; the binding rules for the kit's layout and installer are in
+`docs/CONTRACT.md`.
 
 ## Prerequisites
 
-| What | Version | Where to get it |
-| --- | --- | --- |
-| herdr-app and hc | 0.1.21 / 0.1.23 | https://herdr.dev |
-| Python | 3.12 | https://www.python.org/downloads/ (Windows: tick "Add python.exe to PATH") |
-| Claude Code | current | https://docs.claude.com/en/docs/claude-code/setup |
-| Backlog.md, standalone exe | 1.57.4 | npm tarball, no Node needed: `https://registry.npmjs.org/backlog.md-windows-x64/-/backlog.md-windows-x64-1.57.4.tgz` (macOS: `backlog.md-darwin-arm64`, Linux: `backlog.md-linux-x64`, same URL pattern). Unpack it and put `package/backlog.exe` in a folder of your own, e.g. `%LOCALAPPDATA%\Programs\backlog\`. Project: https://github.com/MrLesk/Backlog.md |
-| Git | any recent | https://git-scm.com/download/win (on Windows Git Bash runs the Claude Code hooks) |
-| Obsidian (optional) | any | https://obsidian.md, only if you want the vault mirror |
+`python install.py --check` lists these, with what is missing. The versions are the ones the kit was tested with; herdr
+updates itself, so yours may be newer.
 
-Start herdr-app once before installing: it writes your `keys.json`, which the installer adds its two
-shortcuts to.
+| What | Tested | Where to get it |
+| --- | --- | --- |
+| herdr-app and hc | 0.1.21 / 0.1.23 | https://herdr.dev/download/ (sets up hc as well) |
+| Python | 3.12 | `winget install Python.Python.3.12`, or https://www.python.org/downloads/ (tick "Add python.exe to PATH") |
+| Claude Code | current | https://docs.claude.com/en/docs/claude-code/setup |
+| Backlog.md | 1.57.4 | `python install.py --get-backlog` downloads it from the npm registry, compares the checksum and puts it into `%LOCALAPPDATA%/Programs/backlog/` (macOS, Linux: `~/.local/share/backlog/`). Project: https://github.com/MrLesk/Backlog.md |
+| Git | any recent | `winget install Git.Git` (on Windows Git Bash runs the Claude Code hooks) |
+| Node.js (for Agent usage) | 18 or newer | `winget install OpenJS.NodeJS.LTS` |
+| Obsidian (for the vault) | any | `winget install Obsidian.Obsidian`, plus its community plugin Dataview for the board overview |
+
+Start herdr-app once before installing: it writes your `keys.json`, which the installer adds its shortcuts to.
 
 ## Install (as a person)
 
-1. Unzip `agent-board-kit-<version>.zip` (or clone the kit) to a folder that stays, e.g. `C:/git/agent-board-kit`.
+1. Clone the kit (or unzip `agent-board-kit-<version>.zip`) to a folder that stays, e.g. `C:/git/agent-board-kit`.
    Updates go there later.
 2. In a terminal in that folder:
 
@@ -35,21 +39,17 @@ shortcuts to.
    python install.py
    ```
 
-   The first run asks for your name, the board folder, where agents put git worktrees, your Python and the
-   Backlog.md exe, and optionally your vault and Agent_Comms folders (leave them empty to keep them off).
-   Nothing is written yet: you see every file it would write, merge or skip.
+   The first run asks for your name, your clients or projects, the board folder, your repos, the vault and the programs.
+   Then you see every file it would write, merge or skip. Nothing is written yet, not even your answers.
    To skip the questions, copy `config.example.json`, fill it in and pass `--config my-config.json`.
-3. Read the list, then write it:
+3. Read the list and type `y` to install. Later runs (and runs with `--config`) don't ask: `python install.py` only
+   shows, `python install.py --apply` writes.
 
-   ```
-   python install.py --apply
-   ```
-
-4. If the summary says a shortcut is taken (`ctrl-shift-j` or `ctrl-shift-y`), either keep
+4. If the summary says a shortcut is taken (for example `ctrl-shift-y`), either keep
    yours or give it to the kit with `python install.py --apply --replace-key ctrl-shift-y`.
 5. Open a new terminal (so it sees `BACKLOG_CWD`), start herdr-app and switch to the layout `board`
-   (`ctrl-shift-l`). Label terminals with the board roles: `pickup=yes` (worker), `pickup=reviewer`,
-   `pickup=manager`.
+   (`ctrl-shift-l`). **+ Agent** on the board starts agents in their roles; a terminal you opened yourself gets one by a
+   click on its chip. For the usage page: `herdr-app do tab.new --name "Agent usage" --mod agent-usage`.
 
 ## Install (brief for your Claude agent)
 
@@ -57,14 +57,14 @@ Hand your agent this section, or say "install the agent board kit in <folder> fo
 
 1. Read `RECIPE.md`, `README.md` and `docs/CONTRACT.md` in the kit folder first. Tell the person what the kit
    does before anything is written. As herdr's own `AGENTS.md` asks for shared mods, say which mods run
-   programs (`exec`, `hc`) or read files outside their folder (the board, the vault). Also say that the hooks
+   programs (`exec`, `hc`) or read files outside their folder (the board, the vault; `agent-usage` reads Claude's local
+   session files with Node.js; `file-editor` reads and saves the files opened in it). Also say that the hooks
    run at every Claude Code session start (and every prompt, with Agent_Comms on) and that with a vault a
    scheduled task runs every 5 minutes.
-2. Check the prerequisites above (`herdr-app --version`, `hc --version`, `python --version`, the Backlog.md
-   exe, `git --version`). Report what is missing with its download source; do not install software without
-   the person's OK.
-3. Ask the person for the config values (name, board folder, worktree folder, Python, Backlog.md exe, vault
-   folder or none, Agent_Comms folder or none) and write them to a JSON file shaped like
+2. Run `python install.py --check`. Report what is missing with its download source; do not install software (or run
+   `--get-backlog`) without the person's OK.
+3. Ask the person for the config values (name, clients or projects, board folder, folder of their repos, worktree
+   folder, vault folder or none, Agent_Comms folder or none; Python and Backlog.md you find yourself) and write them to a JSON file shaped like
    `config.example.json`. Then run `python install.py --config <that file>` (dry run) and show the person the
    list and the "Needs attention" summary.
 4. Run `python install.py --apply` only after the person agrees. Never use `--replace-key` on your own: ask
@@ -73,13 +73,18 @@ Hand your agent this section, or say "install the agent board kit in <folder> fo
 
 ## What the installer does
 
-- herdr: copies the layout and the two mods (`taskboard`, `transcript`) to `~/.config/herdr-app/`, writes each mod's `local.json` from
-  your config, adds the two shortcuts to `keys.json`, then runs `herdr-app check` on each mod.
+- herdr: copies the layout and the mods (`taskboard`, `transcript`, and from herdr-powertools `agent-usage` and
+  `file-editor`, see `THIRD_PARTY.md`) to `~/.config/herdr-app/`, writes `local.json` from your config into the first two,
+  adds the shortcuts (including the editor's, which count only inside it) to `keys.json`, then runs `herdr-app check` on each mod.
 - Board: creates the board with `backlog init` and the eight statuses if the board folder has none (an
   existing board keeps its `config.yml`; missing statuses are reported), copies the tools to `<board>/tools/`
-  and renders the role files to `<board>/manager/`. Sets `BACKLOG_CWD` to the board if it is unset.
+  and renders the role files to `<board>/manager/`. Writes a first `<board>/themes.json` (starter themes plus one per
+  client or project); from then on the file is yours. Sets `BACKLOG_CWD` to the board if it is unset.
+- Vault: a folder that is new or empty gets a starter vault (`board/templates/vault/`: Home, *How this vault works*,
+  templates, a note per client or project). Those notes are yours: never updated, never removed. An existing vault only
+  gets the mirror folder, written by the scheduled task.
 - Claude Code: copies the hooks to `~/.claude/hooks/`, adds the hook
-  entries to `~/.claude/settings.json` and the board section to `~/.claude/CLAUDE.md` between
+  entries and, if you have none, the status line of the Agent usage page to `~/.claude/settings.json`, and the board section to `~/.claude/CLAUDE.md` between
   `<!-- agent-board:start -->` and `<!-- agent-board:end -->`.
 - Your answers go to `~/.agent-board/config.json`; what the kit wrote is recorded in
   `~/.agent-board/installed.json`.
@@ -89,6 +94,20 @@ Hand your agent this section, or say "install the agent board kit in <folder> fo
 Exit codes: 0 done, 3 done but something needs attention, 1 error, 2 usage or config error. A template error
 stops it before anything is written; a step that fails during `--apply` (e.g. `backlog init`) stops it there,
 and a re-run after the fix finishes the job.
+
+## Agent usage
+
+A page with your Claude limits, a forecast and where the tokens went. Open it as a tab (`herdr-app do tab.new --name
+"Agent usage" --mod agent-usage`; the board makes room for it while the tab is open) or as a dialog with `alt-shift-u`. It
+reads local session files and asks no provider unless you switch that on in its settings. Its history is in
+`~/.local/state/herdr-usage/`.
+
+Claude Code gives its limits only to the status line command. The installer sets one if you have none. To keep your own
+**and** get the limits, put yours behind `--` in `~/.claude/settings.json`:
+
+```
+node "<home>/.config/herdr-app/mods/agent-usage/claude-statusline.mjs" -- <your program> <its arguments>
+```
 
 ## Card details and the web view
 
@@ -126,9 +145,9 @@ python install.py --uninstall           (dry run: what would be removed)
 python install.py --uninstall --apply
 ```
 
-This removes the kit files that are unchanged, the two shortcuts (a key you gave the kit with
-`--replace-key` gets your old binding back), the kit's hook entries, the board section of `CLAUDE.md` and the
-scheduled vault task. It keeps your board (tasks and `config.yml`), `~/.agent-board/config.json`, files you
+This removes the kit files that are unchanged, the kit's shortcuts (a key you gave the kit with
+`--replace-key` gets your old binding back), the kit's hook entries and status line, the board section of `CLAUDE.md` and the
+scheduled vault task. It keeps your vault, your board (tasks, themes and `config.yml`), `~/.agent-board/config.json`, files you
 changed and `BACKLOG_CWD`; delete those yourself if you are done with the kit. Then remove the kit folder.
 
 ## Done when
