@@ -1,0 +1,5 @@
+Herdr Power Tools
+Copyright 2026 Stefano Ginella
+https://github.com/stefanoginella/herdr-powertools, packages/file-editor, commit 304c7c7
+Licensed under the Apache License, Version 2.0 (LICENSE). Copied without the upstream test files and with one
+change, marked "agent board kit" in main.js: an open request may ask for the rendered preview.

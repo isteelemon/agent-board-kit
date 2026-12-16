@@ -31,8 +31,8 @@ import { View, div } from "gpui-kit";
 import CardView from "./card.js";
 import { hasEditor, openInEditor } from "./notes.js";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
-import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking, openOverlay, focused } from "herdr";
-import { isPageTab } from "./pagetab.js";
+import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking, openOverlay, focused, layout } from "herdr";
+import { isPageTab, isTallTab, findNode, tabCommands } from "./pagetab.js";
 import { planNames, planTabNames } from "./names.js";
 import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedText } from "./waiting.js";
 import { sections, noJira } from "./themes.js";
@@ -78,6 +78,7 @@ const THEME_FILTER = "taskboard.themeFilter"; // shared: [theme key | "~unsorted
 const VIEW = "taskboard.view"; // shared: "stories" while the board part shows the Stories view, else the columns
 const LOWER = "taskboard.lower"; // shared: "terminal" while the stack `lower` shows the open tab's terminal, else the answers view
 const LOWER_STACK = "lower"; // layouts/board.json: the stack under the board with the blocks below
+const BOARD_BLOCK = "taskboard"; // layouts/board.json: the board part's block
 const LOWER_CHILD = { answers: "answers", terminal: "work" };
 const SAFETY_MS = 15000;
 const AUTO_MS = 5000;
@@ -148,7 +149,7 @@ export default class Taskboard extends View {
     this.form = null; // board: the open "+ Agent" form {folder, role, model, effort, count} (newagent.js), or null
     this.folderInput = null; // board: the form's folder field
     this.starting = false; // board: an agent is being started
-    this.page = null; // strip: the open tab is a page without a terminal (pagetab.js); null before the first look
+    this.tabKind = null; // strip: {page, tall} of the open tab (pagetab.js); null before the first look
     if (this.part === "strip") {
       this.limitInput = InputState.new({ placeholder: "min", value: String(effectiveLimit(shared(WAIT_LIMIT), 5)) });
       this.limitInput.on("change", () => { // a valid number is kept; anything else leaves the old limit in force
@@ -594,16 +595,19 @@ export default class Taskboard extends View {
     if (this.lowerShown() !== which) setShared(LOWER, which);
   }
   onPage() { return isPageTab(focused()?.tab, panes()); }
-  // strip, on every draw: entering a page tab shows it in the stack, leaving it brings the owner's choice back
+  // strip, on every draw: a page tab shows itself in the stack, a tall one (Agent usage) also hides the board above it;
+  // leaving it brings the board and the owner's choice back. Only this may select a child of the stack or hide the board.
   followTab(cx) {
-    const page = this.onPage();
-    if (checking() || page === this.page) return;
-    const first = this.page === null;
-    this.page = page;
-    if (first && !page) return;
+    if (checking()) return;
+    const tab = focused()?.tab;
+    const now = { page: isPageTab(tab, panes()), tall: isTallTab(tab, panes()) };
+    const was = this.tabKind;
+    if (was && was.page === now.page && was.tall === now.tall) return;
+    this.tabKind = now;
     cx.spawn(async (cx) => { // commands run after the draw
       await cx.sleep(0);
-      run("layout.select", { stack: LOWER_STACK, child: LOWER_CHILD[this.onPage() ? "terminal" : this.lowerShown()] });
+      const hidden = findNode(layout(), BOARD_BLOCK)?.hidden === true;
+      for (const [c, args] of tabCommands(was, now, { hidden, choice: LOWER_CHILD[this.lowerShown()], stack: LOWER_STACK, tabChild: LOWER_CHILD.terminal, board: BOARD_BLOCK })) run(c, args);
     });
   }
   showBoard() { if (this.storiesShown()) setShared(VIEW, "columns"); }

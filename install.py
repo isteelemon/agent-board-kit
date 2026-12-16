@@ -1,6 +1,9 @@
 """Install the agent board kit for the current user.
 
-    python install.py                      dry run: show what would be written, merged or skipped
+    python install.py --check              only look: which programs are there, which are missing and where to get them
+    python install.py --get-backlog        download the Backlog.md program the kit was tested with
+    python install.py                      dry run: show what would be written, merged or skipped (the first run asks
+                                           its questions, then offers to install)
     python install.py --apply              do it
     python install.py --config my.json     take the config values from a file instead of asking
     python install.py --replace-key ctrl-shift-j --apply
@@ -20,13 +23,18 @@ Exit codes: 0 done, 3 done but something needs attention (see the summary), 1 er
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+import io
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -55,6 +63,19 @@ STATUS_DEFAULTS = {
 REQUIRED_KEYS = ["owner_name", "owner_short", "board_dir", "worktree_root", "python", "backlog_exe"]
 PATH_KEYS = ["board_dir", "worktree_root", "backlog_exe", "vault_dir", "agent_comms_dir"]
 BLOCKS = {"VAULT": "vault_dir", "AGENT_COMMS": "agent_comms_dir"}
+# mods by other people (herdr/mods/<mod>/NOTICE): they read no board config, so they get no local.json
+VENDORED_MODS = {"agent-usage", "file-editor"}
+STATUSLINE = "mods/agent-usage/claude-statusline.mjs"
+# Backlog.md as the kit was tested: npm package per platform and the sha512 the npm registry lists for it
+BACKLOG_VERSION = "1.57.4"
+BACKLOG_SHA512 = {
+    "windows-x64": "t8g/hmweO92R2dZvtjxqsTSExkoFMQ8+Rbffnb6GBI7fWUZ5NO8HofMmKUCWQtiDVhuUtyyBRhAVs7A2VqUppQ==",
+    "darwin-arm64": "roYON7NIWMLnVzxIMG8O7A9E5nx9Sk7VINQ2fdlNsOoYW2I9ykQfwvptWwSa7z5Q6odLSPZT77VXNRJkeq2gfg==",
+    "darwin-x64": "/YeaB1WzsZYVJw/2FYvGtxkRf0bG16RSoNCO784Qv/cnp4DWssDuQYjey0HSPvrEsWcocQwDHrWg9P6JzXlYlg==",
+    "linux-x64": "HngZXajSA83Fmzg32J+U18t1h/xcCkWur2x5g3HPlOHFATveXJFbpP2vXiP8lYvV/MGrfkzpxuI9+phFlhRTkg==",
+    "linux-arm64": "nO865UkuU/pDlKA+e0Jj4dEnKps8zOHaZCS1sJe6YyTx41a0jSxU+URqiKSveDFLqgqFeTIDSCNBlTDWjVDgaw==",
+}
+PROJECT_COLORS = ["#5fd0c5", "#f08fc0", "#d8c66a", "#ef9a6a", "#9fb8d0", "#b5d16f"]
 TOKEN = re.compile(r"\{\{([#/]?)([A-Za-z0-9_]+)\}\}")
 
 
@@ -95,6 +116,100 @@ def load_json(p: Path, what: str):
         return json.loads(p.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as e:
         raise InstallError(f"{what} is not valid JSON ({p}): {e}") from None
+
+
+# ---------------------------------------------------------------- prerequisites
+
+def backlog_default() -> Path:
+    """Where --get-backlog puts the program, and where the questions look for it."""
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Programs" if os.name == "nt" \
+        else Path.home() / ".local" / "share"
+    return base / "backlog" / ("backlog.exe" if os.name == "nt" else "backlog")
+
+
+def find_backlog() -> str | None:
+    return shutil.which("backlog") or (str(backlog_default()) if backlog_default().is_file() else None)
+
+
+def find_obsidian() -> str | None:
+    local = Path(os.environ.get("LOCALAPPDATA") or "-")
+    for p in (local / "Programs/Obsidian/Obsidian.exe", local / "Obsidian/Obsidian.exe",
+              Path(os.environ.get("ProgramFiles") or "-") / "Obsidian/Obsidian.exe", Path("/Applications/Obsidian.app")):
+        if p.exists():
+            return str(p)
+    return shutil.which("obsidian")
+
+
+def version_of(exe: str) -> str:
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    m = re.search(r"\d+(?:\.\d+)+", r.stdout + r.stderr)
+    return m.group(0) if m else ""
+
+
+def prerequisites(backlog_exe: str | None = None) -> tuple[list[str], list[str]]:
+    """-> (one line per program, the required ones that are missing)"""
+    win = os.name == "nt"
+    if backlog_exe and not (Path(backlog_exe).is_file() or shutil.which(backlog_exe)):
+        backlog_exe = None
+    rows = [  # name, where it is, required, where to get it
+        ("herdr-app", shutil.which("herdr-app"), True, "https://herdr.dev/download/"),
+        ("hc", shutil.which("hc"), True, "comes with herdr-app, else https://herdr.dev/core/"),
+        ("Claude Code", shutil.which("claude"), True, "https://docs.claude.com/en/docs/claude-code/setup"),
+        ("Git", shutil.which("git"), True, "winget install Git.Git" if win else "https://git-scm.com/downloads"),
+        ("Backlog.md", backlog_exe or find_backlog(), True, "python install.py --get-backlog"),
+        ("Node.js", shutil.which("node"), False, "the Agent usage page needs it (18 or newer): "
+         + ("winget install OpenJS.NodeJS.LTS" if win else "https://nodejs.org")),
+        ("Obsidian", find_obsidian(), False, "for the vault: "
+         + ("winget install Obsidian.Obsidian" if win else "https://obsidian.md")),
+    ]
+    lines, missing = [f"  ok       Python {sys.version.split()[0]}"], []
+    for name, exe, required, how in rows:
+        if exe:
+            lines.append(f"  ok       {name} {'' if name == 'Obsidian' else version_of(exe)}".rstrip())
+        else:
+            lines.append(f"  {'MISSING' if required else 'optional':<8} {name}  ({how})")
+            if required:
+                missing.append(f"{name} is missing: {how}")
+    return lines, missing
+
+
+def get_backlog() -> int:
+    """Download Backlog.md from the npm registry, compare its sha512 with the one above, unpack the program."""
+    system = {"Windows": "windows", "Darwin": "darwin", "Linux": "linux"}.get(platform.system(), "")
+    arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+    plat = "windows-x64" if system == "windows" else f"{system}-{arch}"
+    target = backlog_default()
+    if plat not in BACKLOG_SHA512:
+        print(f"install.py: no Backlog.md build known for {plat}; see https://github.com/MrLesk/Backlog.md", file=sys.stderr)
+        return 1
+    if target.is_file():
+        print(f"{posix(target)} is already there (version {version_of(str(target)) or 'unknown'}); nothing downloaded.")
+        return 0
+    url = f"https://registry.npmjs.org/backlog.md-{plat}/-/backlog.md-{plat}-{BACKLOG_VERSION}.tgz"
+    print(f"downloading {url}")
+    try:
+        with urllib.request.urlopen(url, timeout=120) as r:
+            data = r.read()
+        if base64.b64encode(hashlib.sha512(data).digest()).decode() != BACKLOG_SHA512[plat]:
+            print("install.py: the download does not match the expected checksum; nothing was written.", file=sys.stderr)
+            return 1
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
+            member = next(m for m in t.getmembers() if m.isfile() and Path(m.name).name in ("backlog.exe", "backlog"))
+            program = t.extractfile(member).read()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(program)
+        target.chmod(0o755)
+    except (OSError, tarfile.TarError, StopIteration) as e:
+        print(f"install.py: Backlog.md could not be installed: {e}\nBy hand: unpack {url} and put package/{target.name} "
+              f"into {posix(target.parent)}", file=sys.stderr)
+        return 1
+    print(f"wrote {posix(target)} (version {version_of(str(target)) or 'unknown'}). The installer finds it there.\n"
+          f"To type `backlog` in any terminal, add {posix(target.parent)} to your PATH.")
+    return 0
 
 
 # ---------------------------------------------------------------- config
@@ -153,15 +268,25 @@ def ask_config(home: Path) -> dict:
     name = ask("Your name, as the board shows it", None)
     short = re.sub(r"[^a-z0-9]", "", name.lower()) or "owner"
     short = ask("Short name, lowercase (file names)", short)
+    print("\nThe clients or projects you work on. Each gets a theme on the board and a folder in a new vault.")
+    projects = [p.strip() for p in ask("Clients or projects, separated by commas (empty = add them later)", "").split(",")
+                if p.strip()]
+    print("\nFolders. The board is a new folder of its own, not one of your repos.")
     board = ask("Board folder (Backlog.md board, BACKLOG_CWD)", posix(home / "agent-board"))
-    wt = ask("Folder for agents' git worktrees", posix(home / "git" / "wt"))
+    repos = ask("Folder that holds your git repos (new agents start there)", posix(home / "git"))
+    wt = ask("Folder for agents' git worktrees", posix(Path(repos) / "wt"))
+    print("\nObsidian vault: notes with the context and decisions behind the cards. A folder that does not exist yet or is\n"
+          "empty gets a small starter vault; an existing vault only gets the board's mirror folder.")
+    vault = ask("Obsidian vault folder (none = no vault)", posix(home / "vault"))
+    print("\nPrograms.")
     py = ask("Python 3.12 for hooks and tools", posix(sys.executable))
-    found = shutil.which("backlog")
-    bl = ask("Backlog.md exe", posix(found) if found else None)
-    vault = ask("Obsidian vault folder (empty = no vault)", "")
+    found = find_backlog()
+    bl = ask("Backlog.md program", posix(found or backlog_default()))
+    print("\nAgent_Comms lets agents of different people write to each other through a shared folder.")
     comms = ask("Shared Agent_Comms folder (empty = off)", "")
-    cfg = {"owner_name": name, "owner_short": short, "board_dir": board, "worktree_root": wt,
-           "python": py, "backlog_exe": bl, "vault_dir": vault or None, "agent_comms_dir": comms or None}
+    cfg = {"owner_name": name, "owner_short": short, "projects": projects, "board_dir": board, "worktree_root": wt,
+           "agent_default_folder": posix(repos), "python": py, "backlog_exe": bl,
+           "vault_dir": None if vault.lower() in ("none", "no", "-") else vault, "agent_comms_dir": comms or None}
     review = ask("Name of the column where you review", f"{name} Review")
     cfg["statuses"] = {"owner_review": review}
     return cfg
@@ -259,6 +384,7 @@ class Plan:
     new_files: dict = field(default_factory=dict)  # path -> sha of every kit file in this install
     considered: set = field(default_factory=set)  # every target this install looked at
     mods: list[Path] = field(default_factory=list)
+    asked: bool = False  # the config comes from questions answered in this run
 
     def say(self, verb: str, target, note: str = "") -> None:
         self.lines.append(f"  {verb:<8} {posix(target) if isinstance(target, Path) else target}"
@@ -322,7 +448,8 @@ def plan_mods(plan: Plan) -> None:
                 continue
         for f in files:
             plan_file(plan, dest / f.relative_to(mod), f.read_bytes())
-        plan_file(plan, dest / "local.json", local)
+        if mod.name not in VENDORED_MODS:
+            plan_file(plan, dest / "local.json", local)
         plan.mods.append(dest)
 
 
@@ -395,6 +522,28 @@ def hook_script(cmd: str) -> str | None:
     return m.group(1) if m else None
 
 
+def status_line(plan: Plan, doc: dict) -> None:
+    """Claude Code hands its usage limits only to the status line command, so the Agent usage page needs one. Added
+    when there is none; another one stays (RECIPE.md says how to have both)."""
+    script = plan.paths.herdr / STATUSLINE
+    cmd = f'node "{posix(script)}"'
+    prev = plan.manifest.get("status_line")
+    plan.manifest["status_line"] = None
+    cur = doc.get("statusLine")
+    if cur and cur.get("command") not in (cmd, prev):
+        plan.say("keep", "statusLine", "you have your own; RECIPE.md, section Agent usage, says how to have both")
+        return
+    if not shutil.which("node"):
+        if cur and prev:
+            plan.manifest["status_line"] = prev
+        plan.say("leave", "statusLine", "needs Node.js; install it and re-run for Claude's limits on the usage page")
+        return
+    if not cur or cur.get("command") != cmd:
+        doc["statusLine"] = {"type": "command", "command": cmd}
+        plan.say("add", "statusLine", "passes Claude's usage limits to the Agent usage page")
+    plan.manifest["status_line"] = cmd
+
+
 def plan_settings(plan: Plan, values: dict, flags: dict, installed_hooks: set[str]) -> None:
     src = source(plan, "claude/settings.hooks.json")
     if not src:
@@ -459,6 +608,7 @@ def plan_settings(plan: Plan, values: dict, flags: dict, installed_hooks: set[st
     if not hooks:
         doc.pop("hooks", None)
     plan.manifest["hook_commands"] = added
+    status_line(plan, doc)
     if json.dumps(doc, sort_keys=True) == before:
         plan.say("same", target)
         return
@@ -583,6 +733,75 @@ def plan_board(plan: Plan, values: dict, flags: dict) -> None:
             text = yml.read_text(encoding="utf-8")
             line = "statuses: [" + ", ".join(json.dumps(s) for s in want) + "]"
             yml.write_bytes(re.sub(r"^statuses:.*$", lambda _: line, text, count=1, flags=re.M).encode("utf-8"))
+    plan.steps.append(run)
+
+
+def theme_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def plan_themes(plan: Plan) -> None:
+    """The board's first themes.json: the starter themes plus one per client or project. The owner's file from then on."""
+    target = Path(plan.cfg["board_dir"]) / "themes.json"
+    if target.is_file():
+        plan.say("keep", target, "your themes")
+        return
+    src = source(plan, "board/templates/themes.json.tmpl")
+    if not src:
+        return
+    themes = load_json(src, "themes.json.tmpl")["themes"]
+    for i, name in enumerate(plan.cfg.get("projects") or []):
+        key = theme_key(name)
+        if key and key not in {t["key"] for t in themes}:
+            themes.insert(1 + i, {"key": key, "title": name, "color": PROJECT_COLORS[i % len(PROJECT_COLORS)]})
+    plan.say("write", target, "starter themes: " + ", ".join(t["title"] for t in themes) + "; yours to edit")
+
+    def run(data=dumps({"themes": themes})):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    plan.steps.append(run)
+
+
+def folder_name(name: str) -> str:
+    return " ".join(re.sub(r'[\\/:*?"<>|#^\[\]]', " ", name).split()).strip(" .")
+
+
+def plan_vault(plan: Plan, values: dict, flags: dict) -> None:
+    """A starter for a new or empty vault (Obsidian itself puts one welcome note into a new one). Notes are the owner's:
+    written once, never updated, never removed; an existing vault is left alone."""
+    if not plan.cfg.get("vault_dir"):
+        return
+    vault = Path(plan.cfg["vault_dir"])
+    mirror = vault / (plan.cfg["vault_backlog_folder"] or "Backlog")
+    notes = [p for p in vault.rglob("*.md") if mirror not in p.parents] if vault.is_dir() else []
+    if len(notes) > 1:
+        plan.say("keep", vault, "existing vault; only the board's mirror folder is added")
+        return
+    src = source(plan, "board/templates/vault")
+    if not src:
+        return
+    projects = [n for n in map(folder_name, plan.cfg.get("projects") or []) if n]
+    values = values | {"PROJECT_LINKS": (": " + ", ".join(f"[[{n}]]" for n in projects)) if projects else ""}
+    files: dict[Path, bytes] = {}
+    for f in sorted(src.rglob("*.md*")):
+        rel = f.relative_to(src)
+        if rel.name == "project-note.md.tmpl":
+            for n in projects:
+                text = render(f.read_text(encoding="utf-8"), values | {"PROJECT_NAME": n}, flags, rel.name)
+                files[vault / "Projects" / n / f"{n}.md"] = text.encode("utf-8")
+        elif f.suffix == ".tmpl":
+            files[vault / rel.with_suffix("")] = render(f.read_text(encoding="utf-8"), values, flags, rel.name).encode("utf-8")
+        else:
+            files[vault / rel] = f.read_bytes()  # an Obsidian template: its {{title}} is Obsidian's
+    files = {p: d for p, d in files.items() if not p.exists()}
+    plan.say("write", vault, f"starter vault, {len(files)} notes; yours to edit")
+
+    def run():
+        for d in ("Projects", "Decisions", "Processes"):
+            (vault / d).mkdir(parents=True, exist_ok=True)
+        for p, d in files.items():
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(d)
     plan.steps.append(run)
 
 
@@ -724,7 +943,9 @@ def build_plan(args, paths: Paths) -> Plan:
                           "keys_added": manifest.get("keys_added", {}),
                           "keys_replaced": manifest.get("keys_replaced", {}),
                           "hook_commands": manifest.get("hook_commands", {}),
+                          "status_line": manifest.get("status_line"),
                           "scheduled_task": manifest.get("scheduled_task")})
+    plan.asked = cfg_note[1] == "from your answers"
     for ln in cfg_lines:
         plan.warn("note", paths.config, ln)
     plan.lines.append("config")
@@ -752,6 +973,8 @@ def build_plan(args, paths: Paths) -> Plan:
 
     plan.lines.append(f"board ({posix(cfg['board_dir'])})")
     plan_board(plan, values, flags)
+    plan_themes(plan)
+    plan_vault(plan, values, flags)
     tools = source(plan, "board/tools")
     if tools:
         for f in sorted(tools.glob("*.py")):
@@ -838,17 +1061,22 @@ def build_uninstall(args, paths: Paths) -> Plan:
             else:
                 del doc[section][key]
                 plan.say("del key", f"{section} {key}")
+                if not doc[section]:
+                    del doc[section]
         keys_data = dumps(doc, crlf=b"\r\n" in raw)
         if keys_data != raw:
             plan.say("merge", keys, "kit shortcuts removed")
             plan.steps.append(lambda keys=keys, keys_data=keys_data: keys.write_bytes(keys_data))
 
     settings = paths.claude / "settings.json"
-    if manifest.get("hook_commands") and settings.is_file():
+    if (manifest.get("hook_commands") or manifest.get("status_line")) and settings.is_file():
         raw = settings.read_bytes()
         doc = load_json(settings, "settings.json")
         hooks = doc.get("hooks", {})
-        for event, cmds in manifest["hook_commands"].items():
+        if manifest.get("status_line") and (doc.get("statusLine") or {}).get("command") == manifest["status_line"]:
+            del doc["statusLine"]
+            plan.say("del", "statusLine")
+        for event, cmds in manifest.get("hook_commands", {}).items():
             groups = hooks.get(event, [])
             for g in groups:
                 for h in g.get("hooks", []):
@@ -863,10 +1091,10 @@ def build_uninstall(args, paths: Paths) -> Plan:
             del doc["hooks"]
         settings_data = dumps(doc, crlf=b"\r\n" in raw)
         if not doc:
-            plan.say("remove", settings, "only the kit's hook entries were in it")
+            plan.say("remove", settings, "only the kit's entries were in it")
             plan.steps.append(lambda settings=settings: settings.unlink())
         elif settings_data != raw:
-            plan.say("merge", settings, "kit hook entries removed")
+            plan.say("merge", settings, "kit entries removed")
             plan.steps.append(lambda settings=settings, settings_data=settings_data:
                               settings.write_bytes(settings_data))
 
@@ -897,7 +1125,7 @@ def build_uninstall(args, paths: Paths) -> Plan:
     plan.steps.append(lambda: paths.manifest.unlink())
     plan.lines.append("kept")
     plan.say("keep", paths.config, "your config; delete it yourself if you are done with the kit")
-    plan.say("keep", "the board (tasks and backlog/config.yml)", "your data")
+    plan.say("keep", "the board (tasks, themes.json, backlog/config.yml) and the vault", "your data")
     plan.say("keep", "BACKLOG_CWD", "remove it yourself if wanted")
     return plan
 
@@ -936,15 +1164,26 @@ def write_manifest(plan: Plan) -> None:
            "keys_added": plan.manifest.get("keys_added", {}),
            "keys_replaced": plan.manifest.get("keys_replaced", {}),
            "hook_commands": plan.manifest.get("hook_commands", {}),
+           "status_line": plan.manifest.get("status_line"),
            "scheduled_task": plan.manifest.get("scheduled_task")}
     if new != old:
         plan.paths.manifest.parent.mkdir(parents=True, exist_ok=True)
         plan.paths.manifest.write_bytes(dumps(new))
 
 
+NEXT_STEPS = """
+Next steps (README.md, "First day"):
+  1. Open a new terminal and start herdr-app.
+  2. herdr-app do layout.switch --name board
+  3. herdr-app do tab.new --name "Agent usage" --mod agent-usage        (optional page with limits and tokens)
+  4. On the board: + Agent, once as Manager, once as Reviewer, once or more as Pool."""
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Install the agent board kit (dry run unless --apply).")
     ap.add_argument("--apply", action="store_true", help="write the changes (default: dry run)")
+    ap.add_argument("--check", action="store_true", help="only check the programs the kit needs")
+    ap.add_argument("--get-backlog", action="store_true", help=f"download Backlog.md {BACKLOG_VERSION}")
     ap.add_argument("--config", help="JSON file with the config values (used when ~/.agent-board/config.json is missing)")
     ap.add_argument("--replace-key", action="append", metavar="KEY", help="bind a kit shortcut although the key is taken")
     ap.add_argument("--uninstall", action="store_true", help="remove what the kit installed (dry run unless --apply)")
@@ -955,6 +1194,8 @@ def main(argv: list[str] | None = None) -> int:
     if sys.version_info < (3, 12):
         print(f"install.py needs Python 3.12 or newer (this is {sys.version.split()[0]})", file=sys.stderr)
         return 2
+    if args.get_backlog:
+        return get_backlog()
     home = Path(args.home).resolve() if args.home else Path.home()
     herdr = home / ".config" / "herdr-app"
     if not args.home and os.environ.get("HERDR_APP_HOME"):
@@ -966,6 +1207,21 @@ def main(argv: list[str] | None = None) -> int:
     paths = Paths(home=home, herdr=herdr, claude=home / ".claude", state=state, config=config,
                   manifest=state / "installed.json")
 
+    missing: list[str] = []
+    if not args.uninstall:
+        saved = args.config if args.config and not config.is_file() else config
+        try:
+            exe = json.loads(Path(saved).read_text(encoding="utf-8-sig")).get("backlog_exe")
+        except (OSError, ValueError, AttributeError):
+            exe = None  # no config yet, or a broken one: build_plan reports that
+        lines, missing = prerequisites(exe)
+        print("programs\n" + "\n".join(lines) + "\n")
+        if args.check:
+            print("Missing: install these first, then run the check again in a new terminal." if missing
+                  else "Everything required is there. Next: python install.py")
+            return 3 if missing else 0
+
+    first = not paths.manifest.is_file()
     try:
         plan = build_uninstall(args, paths) if args.uninstall else build_plan(args, paths)
     except InstallError as e:
@@ -975,9 +1231,18 @@ def main(argv: list[str] | None = None) -> int:
         print("\ninstall.py: stopped, nothing was written.", file=sys.stderr)
         return 2
 
+    plan.attention = missing + plan.attention
     mode = "apply" if args.apply else "dry run"
     print(f"agent board kit {'uninstall' if args.uninstall else 'install'} ({mode}), home {posix(home)}")
     print("\n".join(ln if ln.startswith("  ") else f"\n{ln}" for ln in plan.lines))
+
+    if plan.asked and not args.apply:  # the questions were just answered: don't ask them all again for --apply
+        if plan.attention:
+            print("\nNeeds attention:\n" + "\n".join(f"  - {a}" for a in plan.attention))
+        try:
+            args.apply = input("\nNothing is written yet. Install this now? [y/N]: ").strip().lower() in ("y", "yes")
+        except EOFError:
+            pass
 
     if args.apply:
         try:
@@ -1004,6 +1269,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Dry run: nothing written. {len(plan.steps)} change(s) planned; run again with --apply.")
     else:
         print(f"Done: {len(plan.steps)} change(s) made.")
+        if first and not args.uninstall:
+            print(NEXT_STEPS)
     return 3 if plan.attention else 0
 
 
