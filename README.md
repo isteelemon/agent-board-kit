@@ -15,7 +15,8 @@ Everything stays on your computer. The kit holds no client data, and nothing you
 
 ## Set it up
 
-About half an hour on Windows. macOS and Linux work too, with two manual steps the installer prints.
+These steps are for Windows. macOS and Linux should work too, with two manual steps the installer prints, but nobody has
+tried them yet.
 
 **1. Install the programs.** In PowerShell:
 
