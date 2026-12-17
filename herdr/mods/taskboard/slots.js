@@ -4,11 +4,11 @@ export const isIn = (cfg, t, key) => t.status === cfg.statuses[key];
 // a task an agent holds: In Progress or Waiting
 export const isHeld = (cfg, t) => isIn(cfg, t, "in_progress") || isIn(cfg, t, "waiting");
 
-// free = what claim.py would take: in Ready for Agent, dependencies done, nobody holds it
+// free = what claim.py would take: in Ready for Agent, dependencies done, nobody holds it, not a story card (label jira)
 // tasks (optional): the board's tasks; with them a model-opus task is not free while the Opus slot is taken (claim.py
 // would exit 3 for it). Without them the slot is not checked.
 export const isFree = (cfg, t, tasks) => isIn(cfg, t, "ready") && t.isReady !== false && !(t.assignees ?? []).length
-  && !(tasks && waitsForOpus(cfg, t, tasks));
+  && !hasLabel(t, "jira") && !(tasks && waitsForOpus(cfg, t, tasks));
 
 export const hasLabel = (t, label) => (t.labels ?? []).some((l) => String(l).toLowerCase() === label);
 // claim.py opus_taken(): an In Progress task labelled run-opus holds the one Opus slot (the reviewer and manager never

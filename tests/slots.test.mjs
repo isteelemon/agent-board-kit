@@ -25,6 +25,7 @@ assert.equal(isFree(cfg, task({ isReady: false })), false); // dependencies open
 assert.equal(isFree(cfg, task({ isReady: true })), true);
 assert.equal(isFree(cfg, task({ assignees: ["@a"] })), false);
 assert.equal(isFree(cfg, task({ assignees: undefined })), true);
+assert.equal(isFree(cfg, task({ labels: ["jira"] })), false); // story cards are never handed out (TASK-52)
 
 // opusTaken: only an In Progress run-opus card holds the slot
 const holder = task({ id: "TASK-2", status: "In Progress", labels: ["run-opus"], assignees: ["@a"] });
