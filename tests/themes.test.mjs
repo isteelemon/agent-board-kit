@@ -14,7 +14,14 @@ for (const t of c.tasks) {
 // order: Unsorted first, then themes in file order, ID order kept inside a theme (the input order here)
 const shuffled = c.tasks.slice().reverse();
 assert.deepEqual(sortByTheme(c.tasks, c.themes, groups).map((t) => t.id), c.order);
-assert.deepEqual(sortByTheme(shuffled, c.themes, groups).map((t) => t.theme ?? t.id).length, c.tasks.length);
+// stable sort: shuffled (reversed) input keeps each theme's run, reversed inside it (c.order grouped by theme, each run reversed)
+const runs = [];
+for (const id of c.order) {
+  const theme = c.expect[id].theme;
+  const last = runs[runs.length - 1];
+  if (last && last.theme === theme) last.ids.push(id); else runs.push({ theme, ids: [id] });
+}
+assert.deepEqual(sortByTheme(shuffled, c.themes, groups).map((t) => t.id), runs.flatMap((r) => r.ids.slice().reverse()));
 // empty sections are left out; no themes = one plain section
 assert.deepEqual(sections([c.tasks[4]], c.themes, groups).map((s) => s.theme.key), ["board-herdr"]);
 assert.equal(sections(c.tasks, [], groups).length, 1);
