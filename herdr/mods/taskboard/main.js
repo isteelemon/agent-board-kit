@@ -129,7 +129,8 @@ export default class Taskboard extends View {
     this.cfg = null; // loadConfig(): {ok: true, ...} once read; {ok: false, why} when not configured
     this.tasks = [];
     this.themes = []; // themes.json (themes.js): section order, titles, colours
-    this.problem = null;
+    this.problem = null; // the board couldn't be read: shown, and the automation rests
+    this.themeHint = null; // themes.json is broken: shown only, the automation goes on (TASK-88)
     this.note = null; // {text, bad, at}: the last action's outcome
     this.menu = null; // address of the agent whose chip menu is open
     this.busy = {}; // task id or agent -> true while an action runs
@@ -241,7 +242,8 @@ export default class Taskboard extends View {
         this.tasks = await readTasks(this.cfg);
         const r = await readThemes(this.cfg);
         this.themes = r.themes;
-        this.problem = r.why ?? null; // a broken themes.json shows up like any other board problem
+        this.themeHint = r.why ?? null; // not this.problem: that would stop hand-outs and rounds (autoTick)
+        this.problem = null;
         this.when = new Date().toTimeString().slice(0, 5);
       } catch (e) {
         this.problem = String(e.message ?? e).slice(0, 200);
@@ -742,7 +744,8 @@ export default class Taskboard extends View {
       .when(waiting > 0, (el) => el.child(pill(waiting, "waiting on you", C.blocked)))
       .when(comms && this.comms.length > 0, (el) => el.child(pill(this.comms.length, `new Agent_Comms ${this.comms.length === 1 ? "message" : "messages"}`, C.mgr)))
       .child(div().flex_1())
-      .when(!!problem, (el) => el.child(mono(11, C.red, `backlog: ${String(problem).slice(0, 70)}`))))
+      .when(!!problem, (el) => el.child(mono(11, C.red, `backlog: ${String(problem).slice(0, 70)}`)))
+      .when(!problem && !!this.themeHint, (el) => el.child(mono(11, C.red, "themes.json is broken, see the board"))))
       .child(mono(11, rv ? C.rev : C.dim, rv ? `reviewer @${rv.address}${reviewing?.id ? ` · reviewing ${reviewing.id}` : ` · ${rv.status}`}` : "no reviewer"))
       .child(mono(11, m ? C.mgr : C.dim, m ? `manager @${m.address}${messaging ? " · reading messages" : ` · ${m.status}`}` : "no manager"))
       .child(mono(11, C.dim, pool.length ? `pool ${freeN}/${pool.length} free` : "pool empty"))
@@ -992,6 +995,7 @@ export default class Taskboard extends View {
           (cx) => cx.spawn(async (cx) => { await this.handOut(cx); }), !freeTasks.length || !freeAgents.length)))
       .when(!!this.form && ok, (el) => el.child(this.agentForm(agents)))
       .when(!!this.problem, (el) => el.child(mono(11, C.red, `backlog: ${this.problem}`)))
+      .when(!!this.themeHint, (el) => el.child(mono(11, C.red, this.themeHint)))
       .when(!!this.note && Date.now() - this.note.at < 20000, (el) => el.child(mono(11, this.note.bad ? C.red : C.working, this.note.text)))
       .when(ok, (el) => { const bar = this.themeBar(themeSel, groups); return bar ? el.child(bar) : el; })
       .when(ok && storyRow, (el) => { const bar = this.filterBar(selection, groups); return bar ? el.child(bar) : el; })
@@ -1079,6 +1083,7 @@ export default class Taskboard extends View {
         .child(div().flex_1())
         .child(mono(10, C.dim, "a story is a card with label jira; its cards are sub-tasks (-p) or name its key")))
       .when(!!this.problem, (el) => el.child(mono(11, C.red, `backlog: ${this.problem}`)))
+      .when(!!this.themeHint, (el) => el.child(mono(11, C.red, this.themeHint)))
       .when(!!this.note && Date.now() - this.note.at < 20000, (el) => el.child(mono(11, this.note.bad ? C.red : C.working, this.note.text)))
       .child(open ? this.folderView(open, agents)
         : v_flex().id("st-folders").w_full().flex_1().min_h(0).overflow_y_scrollbar()
