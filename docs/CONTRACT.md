@@ -102,7 +102,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `done_shown` | integer | how many of the newest Done cards the taskboard lists while the Done column is collapsed (a toggle at the foot of the column shows all); not a positive whole number = default | default `12` |
 | `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
 | `waiting_limit_minutes` | integer | default of the taskboard strip's Waiting limit: minutes a board worker may hold a task in Waiting before the strip (Manager on) nudges it to write a hand-over summary and park the task (`claim.py --park`, section 14); the strip's input field overrides it and keeps its value across restarts; invalid = 5 | default `5` |
-| `agent_default_folder` | path or null | the folder the taskboard's "+ Agent" form starts with (the form opens a tab running Claude there, with the chosen role, model and effort, or up to four such tabs one after another for Pool/Off; the folders of the running agents are offered next to it); null = the field starts empty | default `null` |
+| `agent_default_folder` | path or null | the folder the taskboard's "+ Agent" form starts with (the form opens a tab running Claude, or another installed agent app, there, with the chosen role, model and effort, or up to four such tabs one after another for Pool/Off; the folders of the running agents are offered next to it); null = the field starts empty | default `null` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 
@@ -291,6 +291,12 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
     `opencode`) runs its own model. The board doesn't restart it and writes no `model_now`; it types the app's
     new-session command where it knows one (`opencode`: `/new`), then sends the prompt. The board line shows
     `(<app>, own model)`.
+    The "+ Agent" form starts such an app through its SUPPLIER row (`newagent.js` `APPS`; today Claude and OpenCode).
+    The row shows only when an app besides Claude is on PATH. The tab runs `powershell -NoExit -Command <app>`, the
+    model is the one in the app's own settings (the form offers no model or effort), and only the role label is set.
+    Reviewer and manager are not offered for it: both always run on Claude Opus. Its chip shows the app's name in
+    place of the model and effort tags. A new supplier is one line in `APPS`, if herdr reports its `status.app`.
+    Claude's hooks and permission rules do not apply in another app: guard it in that app's own settings.
   - Hand-out: the values come from `claim.py`'s line `model=<sonnet|opus|haiku> effort=<low|medium|high|default>`
     after a claim (`default` = no `--effort` flag). Without that line: the ticket's override, then the agent's
     labels, then Sonnet / default effort.

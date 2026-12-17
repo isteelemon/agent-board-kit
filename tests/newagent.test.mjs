@@ -1,7 +1,7 @@
 // Tests the "+ Agent" form rules (herdr/mods/taskboard/newagent.js, TASK-124).
 // Run: node tests/newagent.test.mjs   (no Node on PATH: ELECTRON_RUN_AS_NODE=1 "<VS Code>/Code.exe" tests/newagent.test.mjs)
 import assert from "node:assert/strict";
-import { cleanFolder, folderChoices, newForm, formProblem, effectiveCount, tabArgs, labelPlan, appeared, previousHolders } from "../herdr/mods/taskboard/newagent.js";
+import { ownModel, roleAllowed, withApp, formTag, cleanFolder, folderChoices, newForm, formProblem, effectiveCount, tabArgs, labelPlan, appeared, previousHolders } from "../herdr/mods/taskboard/newagent.js";
 import { typable } from "../herdr/mods/taskboard/models.js";
 
 assert.equal(cleanFolder("\\\\?\\C:\\work\\repo\\"), "C:/work/repo");
@@ -11,7 +11,7 @@ assert.deepEqual(folderChoices("C:/work", ["c:\\work", "C:/other", null, ""]), [
 assert.deepEqual(folderChoices(null, ["C:/a"]), ["C:/a"]);
 
 const f = newForm("C:/work");
-assert.deepEqual(f, { folder: "C:/work", role: "yes", model: "sonnet", effort: "default", count: 1 });
+assert.deepEqual(f, { folder: "C:/work", app: "claude-code", role: "yes", model: "sonnet", effort: "default", count: 1 });
 assert.equal(formProblem(f), null);
 assert.match(formProblem({ ...f, folder: " " }), /folder/);
 assert.match(formProblem({ ...f, model: "gpt" }), /model/);
@@ -34,6 +34,24 @@ assert.ok(typable(tabArgs({ ...f, effort: "medium" }).argv[3])); // later restar
 
 assert.deepEqual(labelPlan(f), [["pickup", "yes"], ["model", ""], ["effort", ""], ["model_now", "sonnet"]]);
 assert.deepEqual(labelPlan({ ...f, role: "manager", model: "opus", effort: "low" }), [["pickup", "manager"], ["model", "opus"], ["effort", "low"], ["model_now", "opus"]]);
+
+// supplier: another app starts on its own model, gets only its role, and can't be reviewer or manager
+const oc = withApp({ ...f, model: "opus", effort: "high" }, "opencode");
+assert.equal(formProblem(oc), null);
+assert.ok(ownModel(oc) && !ownModel(f) && !ownModel({ folder: "C:/work", role: "yes" })); // a form without supplier = Claude
+assert.deepEqual(tabArgs(oc).argv, ["powershell", "-NoExit", "-Command", "opencode"]);
+assert.deepEqual(labelPlan(oc), [["pickup", "yes"]]);
+assert.deepEqual(labelPlan({ ...oc, role: "" }), [["pickup", ""]]);
+assert.equal(effectiveCount({ ...oc, count: 3 }), 3);
+assert.equal(withApp({ ...f, role: "manager" }, "opencode").role, "yes"); // falls back to Pool
+assert.equal(withApp({ ...f, role: "" }, "opencode").role, ""); // Off stays Off
+assert.equal(withApp({ ...f, role: "manager" }, "claude-code").role, "manager");
+assert.ok(!roleAllowed(oc, "reviewer") && roleAllowed(oc, "yes") && roleAllowed(f, "reviewer"));
+assert.match(formProblem({ ...oc, role: "reviewer" }), /Opus/);
+assert.match(formProblem({ ...f, app: "nope" }), /supplier/);
+assert.equal(tabArgs(withApp(oc, "claude-code")).argv[3], "claude --model opus --effort high"); // back to Claude keeps the picks
+assert.equal(formTag(oc), "Pool, OpenCode, own model");
+assert.equal(formTag({ ...f, effort: "high" }), "Pool, sonnet · high");
 
 assert.equal(appeared(new Set(["a"]), [{ address: "a" }, { address: "b" }]).address, "b");
 assert.equal(appeared(new Set(["a"]), [{ address: "a" }]), null);

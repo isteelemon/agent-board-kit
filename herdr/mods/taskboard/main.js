@@ -14,7 +14,7 @@
 //                in parallel with the reviewer's round (only with Agent_Comms on),
 //              - moves a task the reviewer left in Agent Review to Waiting, so nothing hangs silently.
 //            Handing out and watching cost no tokens: only reviews and messages wake an agent.
-//   "board"  the agents (+ Agent opens a form: folder, role, model, effort, count; it starts Claude in new tabs, one at a time, TASK-124; a click on a chip opens a menu: role, model, effort, TASK-125; on a worker's or the reviewer's chip the
+//   "board"  the agents (+ Agent opens a form: folder, supplier, role, model, effort, count; it starts Claude or another installed agent app (on its own model) in new tabs, one at a time, TASK-124; a click on a chip opens a menu: role, model, effort, TASK-125; on a worker's or the reviewer's chip the
 //            model and effort tags show its default, models.js) and eight columns, To Be Refined .. Done. Cards
 //            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (only with a vault: in the
 //            mod file-editor when it is installed, notes.js, else Obsidian), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
@@ -39,13 +39,13 @@ import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey, waitingCount } from "./stories.js";
 import { reviewerRun, managerRun, REVIEWER_MODEL, fixedModel, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
-import { ROLES, EFFORT_CHOICES, AGENT_COUNTS, folderChoices, newForm, formProblem, effectiveModel, effectiveCount, single, cleanFolder } from "./newagent.js";
+import { APPS, CLAUDE, appName, ownModel, roleAllowed, withApp, formTag, ROLES, EFFORT_CHOICES, AGENT_COUNTS, folderChoices, newForm, formProblem, effectiveModel, effectiveCount, single, cleanFolder } from "./newagent.js";
 import { MODELS } from "./models.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, assignRole,
-  sendFresh, sendRun, restartBlock, send, nudgePrompt, MOD, launchAgent, setLabel, stamp, commsPrompt, commsPeek, configFrom,
+  sendFresh, sendRun, restartBlock, send, nudgePrompt, MOD, launchAgent, installedApps, setLabel, stamp, commsPrompt, commsPeek, configFrom,
 } from "./data.js";
 
 const C = {
@@ -146,7 +146,8 @@ export default class Taskboard extends View {
     this.openStory = null; // board, Stories view: the open folder (story card id, or "none"); null = all folders
     this.expanded = new Set(); // board: ids of the cards opened to show all their facts
     this.doneOpen = false; // board: the Done column lists every card, not only the newest few
-    this.form = null; // board: the open "+ Agent" form {folder, role, model, effort, count} (newagent.js), or null
+    this.form = null; // board: the open "+ Agent" form {folder, app, role, model, effort, count} (newagent.js), or null
+    this.apps = [CLAUDE]; // board: the form's suppliers found on this machine (data.js installedApps)
     this.folderInput = null; // board: the form's folder field
     this.starting = false; // board: an agent is being started
     this.tabKind = null; // strip: {page, tall} of the open tab (pagetab.js); null before the first look
@@ -162,6 +163,7 @@ export default class Taskboard extends View {
       this.cfg = configFrom(SAMPLE_CFG);
       this.tasks = SAMPLE_TASKS;
       this.comms = ["sample.md"];
+      this.apps = APPS.map(([v]) => v);
       return;
     }
     cx.spawn(async (cx) => {
@@ -479,6 +481,7 @@ export default class Taskboard extends View {
       this.folderInput = InputState.new({ placeholder: "folder, e.g. C:/git/my-repo", value: this.form.folder });
       this.folderInput.on("change", () => { if (this.form && !this.fillingFolder) this.form.folder = this.folderInput.value(); });
     } else this.setFolder(this.form.folder);
+    cx.spawn(async (cx) => { this.apps = await installedApps(); cx.notify(); }); // looked up on every open: one may be new
     cx.notify();
   }
 
@@ -491,7 +494,7 @@ export default class Taskboard extends View {
     if (problem) { this.say(problem, true); cx.notify(); return; }
     // one after another: launchAgent takes the first new address as its agent, so two at once could swap labels
     const n = effectiveCount(form);
-    const what = `${ROLES.find(([v]) => v === form.role)?.[1]}, ${effectiveModel(form)}${form.effort !== "default" ? ` · ${form.effort}` : ""}`;
+    const what = formTag(form);
     this.starting = true;
     this.say(n > 1 ? `Starting ${n} agents in ${form.folder}…` : `Starting an agent in ${form.folder}…`);
     cx.notify();
@@ -513,27 +516,33 @@ export default class Taskboard extends View {
     });
   }
 
-  // the form: folder (default from the config, running agents' folders to pick), role, model, effort, count (1-4; one
-  // for reviewer and manager)
+  // the form: folder (default from the config, running agents' folders to pick), supplier (only when there is more than
+  // Claude), role, model, effort, count (1-4; one for reviewer and manager). Another supplier than Claude has no model or
+  // effort here: it runs on the model set in its own settings.
   agentForm(agents) {
     const f = this.form;
     const folders = folderChoices(this.cfg.agentFolder, panes().filter((p) => p.terminal && agents.some((a) => a.address === p.terminal)).map((p) => p.cwd));
     const seg = (id, label, on, go, dim) => div().id(id).flex_none().px(8).py(2).rounded(5).border(1).border_color(on ? C.accent : C.line)
       .bg(on ? "#2a2214" : "#00000000").font_family(MONO).text_size(11).text_color(on ? C.accent : dim ? C.dim : C.soft)
       .cursor_pointer().hover((st) => st.opacity(0.85)).on_click((_e, cx) => { cx.stop_propagation(); go(cx); }).child(label);
-    const row = (label, ...kids) => h_flex().gap(6).items_center().flex_wrap().child(div().w(52).flex_none().child(mono(10, C.dim, label))).children(kids);
+    const row = (label, ...kids) => h_flex().gap(6).items_center().flex_wrap().child(div().w(60).flex_none().child(mono(10, C.dim, label))).children(kids);
     const fixed = fixedModel(f.role); // reviewer and manager: Opus, not a choice
+    const own = ownModel(f);
     return v_flex().id("tb-agent-form").w_full().flex_none().gap(6).p(8).rounded(6).border(1).border_color(C.line).bg(C.strip)
       .child(row("FOLDER", Input.new(this.folderInput).id("tb-form-folder").w(420).h(22).px(6).rounded(5).border(1).border_color(C.line).bg(C.raised).text_size(11).text_color(C.text)))
       .when(folders.length > 0, (el) => el.child(row("", ...folders.map((d, i) => seg(`tb-form-dir-${i}`, d, cleanFolder(f.folder).toLowerCase() === d.toLowerCase(), () => this.setFolder(d))))))
-      .child(row("ROLE", ...ROLES.map(([v, l]) => seg(`tb-form-role-${v || "off"}`, l, f.role === v, (cx) => { f.role = v; cx.notify(); }))))
-      .child(row("MODEL", ...MODELS.map((m) => seg(`tb-form-model-${m}`, m, effectiveModel(f) === m, (cx) => { if (!fixed) { f.model = m; cx.notify(); } }, !!fixed)),
+      .when(this.apps.length > 1, (el) => el.child(row("SUPPLIER", ...APPS.filter(([v]) => this.apps.includes(v)).map(([v, l]) =>
+        seg(`tb-form-app-${v}`, l, (f.app ?? CLAUDE) === v, (cx) => { this.form = withApp(f, v); cx.notify(); })))))
+      .child(row("ROLE", ...ROLES.map(([v, l]) => seg(`tb-form-role-${v || "off"}`, l, f.role === v, (cx) => { if (roleAllowed(f, v)) { f.role = v; cx.notify(); } }, !roleAllowed(f, v))),
+        ...(own ? [mono(10, C.dim, "reviewer and manager always run on Claude Opus")] : [])))
+      .when(own, (el) => el.child(row("MODEL", mono(11, C.soft, `set in ${appName(f.app)} itself`))))
+      .when(!own, (el) => el.child(row("MODEL", ...MODELS.map((m) => seg(`tb-form-model-${m}`, m, effectiveModel(f) === m, (cx) => { if (!fixed) { f.model = m; cx.notify(); } }, !!fixed)),
         ...(fixed ? [mono(10, C.dim, `the ${f.role} always runs on Opus`)] : [])))
-      .child(row("EFFORT", ...EFFORT_CHOICES.map((e) => seg(`tb-form-effort-${e}`, e, f.effort === e, (cx) => { f.effort = e; cx.notify(); }))))
+        .child(row("EFFORT", ...EFFORT_CHOICES.map((e) => seg(`tb-form-effort-${e}`, e, f.effort === e, (cx) => { f.effort = e; cx.notify(); })))))
       .child(row("COUNT", ...AGENT_COUNTS.map((n) => seg(`tb-form-count-${n}`, String(n), effectiveCount(f) === n, (cx) => { if (!single(f.role)) { f.count = n; cx.notify(); } }, single(f.role))),
         ...(single(f.role) ? [mono(10, C.dim, "there is one reviewer and one manager")] : [])))
       .child(h_flex().gap(6).items_center()
-        .child(div().w(52).flex_none())
+        .child(div().w(60).flex_none())
         .child(this.btn("tb-form-go", this.starting ? "Starting…" : effectiveCount(f) > 1 ? `Start ${effectiveCount(f)} agents` : "Start agent", "go", (cx) => this.startAgent(cx), this.starting))
         .child(this.btn("tb-form-cancel", "Cancel", "plain", (cx) => { this.form = null; cx.notify(); })));
   }
@@ -750,6 +759,7 @@ export default class Taskboard extends View {
       .child(head("role"))
       .children(ROLES.map(([v, l]) => row("mr-" + (v || "off"), l, cur === v, C.accent, (cx) => this.chooseRole(cx, a, v, list))));
     if (cur === "manager") return el;
+    if (a.app) return el.child(head("model")).child(row("mm-own", `set in ${appName(a.app)}`, true, C.soft, () => {}));
     const models = modelChoices(a.role);
     el.child(head("model"));
     if (!models.length) el.child(row("mm-fixed", `${REVIEWER_MODEL} (fixed)`, true, MODEL_COLOR[REVIEWER_MODEL], () => {}));
@@ -761,7 +771,10 @@ export default class Taskboard extends View {
 
   // the model and effort tags on an agent's chip: its default (labels model= / effort=, dim when not set) and, when
   // the board last started it on another model (label model_now), that one. Shown only; the chip's menu changes them.
+  // Another agent app than Claude shows its name instead: the board doesn't set its model.
   runTags(a) {
+    if (a.app) return [div().id(`am-${a.address}`).flex_none().px(5).rounded(3).border(1).border_color(C.line)
+      .font_family(MONO).text_size(10).text_color(C.soft).child(appName(a.app))];
     const fixed = a.role === "reviewer"; // the reviewer always runs on Opus; its chip tag is not a setting
     const model = fixed ? REVIEWER_MODEL : a.model ?? DEFAULT_MODEL;
     const tag = (id, text, color, bg, set) => div().id(id).flex_none().px(5).rounded(3).bg(set ? bg : "#00000000")

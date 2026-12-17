@@ -9,8 +9,9 @@
 //   hc keys <t> c l a u d e … enter, hc send   `claude --model <x> [--effort <y>]` into the shell left behind, then the
 //                                              one-line prompt (restartClaude)
 //   hc keys <t> / c l e a r enter, hc send     a fresh context, then the one-line prompt (the manager's rounds)
-//   tab.new {folder, argv}, hc label <t> …    the "+ Agent" form: a new tab running Claude, then its role and model labels
-//                                              (launchAgent, newagent.js)
+//   tab.new {folder, argv}, hc label <t> …    the "+ Agent" form: a new tab running Claude or another agent app, then
+//                                              its role and model labels (launchAgent, newagent.js)
+//   where / which <app>                        which of the form's other agent apps are installed (installedApps)
 //   hc run --bg ... backlog browser -p <port>  the Backlog.md web view behind Details (started once, kept running)
 //
 // Every user value comes from local.json beside main.js (written by install.py: the whole ~/.agent-board config,
@@ -18,7 +19,7 @@
 // come from `statuses` and are only ever used through their keys (refine, todo, ready, in_progress, agent_review,
 // owner_review, waiting, done).
 import { exec, hc, run, readTextFile, appHome, home, terminals, agents } from "herdr";
-import { formProblem, tabArgs, labelPlan, appeared, previousHolders } from "./newagent.js";
+import { APPS, CLAUDE, formProblem, tabArgs, labelPlan, appeared, previousHolders } from "./newagent.js";
 import { parseThemes } from "./themes.js";
 import { doneShown } from "./themefilter.js";
 import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
@@ -297,6 +298,7 @@ export function agentList(cfg, tasks) {
     return {
       address: a.address, status: a.status, tab: a.tab_name, tabId: a.tab, tabIndex: a.tab_index, space: a.space_name, program: a.program,
       role: v === "manager" ? "manager" : v === "reviewer" ? "reviewer" : v === "yes" ? "pool" : null, holds: held.get(a.address) ?? null,
+      app: a.app && a.app !== CLAUDE ? a.app : null, // another agent app, on its own model (TASK-91); null = Claude
       labels: l, model: agentModel(l), effort: agentEffort(l), modelNow: agentModelNow(l), // models.js: null = not set
     };
   });
@@ -318,8 +320,21 @@ export async function assignRole(address, role, list) {
   return hc(["label", address, `${ROLE_LABEL}=${role}`]);
 }
 
-// the "+ Agent" form (newagent.js): a new tab running Claude in the form's folder, then its labels. The new agent is
-// the first address that wasn't there before; Claude takes a few seconds to report as an agent. -> {address}. Throws
+// the form's suppliers on this machine (newagent.js APPS): Claude, and each other app whose command is on PATH
+export async function installedApps() {
+  const found = async (command) => {
+    for (const finder of ["where", "which"]) { // Windows, else macOS and Linux
+      try { return (await exec(finder, [command], { timeout: 5000 })).code === 0; } catch { /* no such finder here */ }
+    }
+    return false;
+  };
+  const out = [];
+  for (const [app, , command] of APPS) if (app === CLAUDE || await found(command)) out.push(app);
+  return out;
+}
+
+// the "+ Agent" form (newagent.js): a new tab running the form's agent app in its folder, then its labels. The new agent
+// is the first address that wasn't there before; the app takes a few seconds to report as an agent. -> {address}. Throws
 // with the reason (the tab stays open for the owner to see).
 export async function launchAgent(form, sleep) {
   const problem = formProblem(form);
@@ -373,7 +388,7 @@ const STEP_MS = 500;
 const isClaude = (j) => /^claude(\.exe)?$/i.test(j?.foreground?.name ?? "");
 // an agent app other than Claude Code (hc get status.app, e.g. opencode; TASK-91): it runs its own model, so the board
 // doesn't restart it, only starts a new session where it knows how and sends the prompt
-const CLAUDE_APP = "claude-code";
+const CLAUDE_APP = CLAUDE;
 // Claude runs in the terminal: its foreground program is claude, or Claude Code reports as its app. A tab the "+ Agent"
 // form opens shows the inner powershell as foreground while Claude runs (herdr's tab.new wraps the argv in a second
 // powershell), so there only the status tells. After /exit both clear within ~1.5 s, nested or not (checked 2026-12-14).
