@@ -63,7 +63,8 @@ export function waitedText(since, now) {
 }
 
 // the one-line prompt for hc send (no line breaks: hc send types it as one message)
-export const nudgePrompt = (id, waiting, agent) =>
+// claim: the full command that runs claim.py (python -I <board>/tools/claim.py); bare claim.py when not given
+export const nudgePrompt = (id, waiting, agent, claim = "claim.py") =>
   `Waiting limit: ${id} has been in ${waiting} for a while and holds you. Append a hand-over summary to its notes ` +
   `(what is done, what is open, the exact question for the owner, branch and worktree), then run: ` +
-  `claim.py --agent ${agent} --park ${id}. After that, stop.`;
+  `${claim} --agent ${agent} --park ${id}. After that, stop.`;

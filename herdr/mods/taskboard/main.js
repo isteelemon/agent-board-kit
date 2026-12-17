@@ -315,7 +315,12 @@ export default class Taskboard extends View {
     const list = agentList(this.cfg, this.tasks);
     for (const n of dueNudges(shared(WAITING) ?? {}, list, this.waitLimit(), Date.now())) {
       if (this.cooling[n.agent] > Date.now()) continue;
-      await send(n.agent, nudgePrompt(n.id, this.cfg.statuses.waiting, n.agent));
+      try {
+        await send(n.agent, nudgePrompt(n.id, this.cfg.statuses.waiting, n.agent, `${this.cfg.python} -I ${this.cfg.board}/tools/claim.py`));
+      } catch (e) { // a failed nudge must not stop the hand-out; it is retried on the next tick
+        this.say(`${n.id}: nudge to @${n.agent} failed: ${e.message ?? e}`, true);
+        continue;
+      }
       setShared(WAITING, markNudged(shared(WAITING) ?? {}, n.id, Date.now()));
       this.say(`${n.id}: @${n.agent} waited over ${this.waitLimit()} min → asked to hand over and park`);
       cx.notify();
