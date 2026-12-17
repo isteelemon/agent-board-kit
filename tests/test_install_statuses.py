@@ -69,5 +69,27 @@ class PlanBoard(unittest.TestCase):
         self.assertNotIn("To Be Refined", yml.read_text(encoding="utf-8"))
 
 
+class PlanFileRecord(unittest.TestCase):
+    """TASK-38: an identical file the user already had is not recorded as the kit's (--uninstall would remove it)."""
+
+    def plan(self, manifest):
+        return install.Plan(cfg={}, paths=None, apply=False, test_home=True, manifest=manifest)
+
+    def test_identical_file_not_in_record_is_not_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Path(d) / "f.txt"
+            t.write_bytes(b"x")
+            plan = self.plan({})
+            install.plan_file(plan, t, b"x")
+            self.assertEqual(plan.new_files, {})
+
+    def test_identical_file_in_record_stays_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Path(d) / "f.txt"
+            t.write_bytes(b"x")
+            plan = self.plan({"files": {install.posix(t): install.sha(b"x")}})
+            install.plan_file(plan, t, b"x")
+            self.assertEqual(plan.new_files, {install.posix(t): install.sha(b"x")})
+
 if __name__ == "__main__":
     unittest.main()

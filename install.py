@@ -404,8 +404,12 @@ def plan_file(plan: Plan, target: Path, data: bytes) -> None:
     plan.considered.add(posix(target))
     current = read_bytes(target)
     if current == data:
-        plan.say("same", target)
-        plan.new_files[posix(target)] = sha(data)
+        if posix(target) in plan.manifest.get("files", {}):
+            plan.say("same", target)
+            plan.new_files[posix(target)] = sha(data)
+        else:
+            # identical, but not written by the kit: the user's own, so not recorded (--uninstall leaves it)
+            plan.say("same", target, "already there, not written by the kit; left as yours")
         return
     if current is not None and not owned(plan, target, current):
         why = "changed since the kit wrote it" if posix(target) in plan.manifest.get("files", {}) \
@@ -571,7 +575,8 @@ def plan_settings(plan: Plan, values: dict, flags: dict, installed_hooks: set[st
                     continue  # its feature is off (Agent_Comms): the entry is not merged
                 existing = [(g, x) for g in hooks.get(event, []) for x in g.get("hooks", [])]
                 if any(x.get("command") == cmd for _, x in existing):
-                    added.setdefault(event, []).append(cmd)
+                    if cmd in prev.get(event, []):  # only a hook the install record holds is the kit's
+                        added.setdefault(event, []).append(cmd)
                     continue
                 same_script = [(g, x) for g, x in existing if script and hook_script(x.get("command", "")) == script]
                 ours = [(g, x) for g, x in same_script if x.get("command") in prev.get(event, [])]
