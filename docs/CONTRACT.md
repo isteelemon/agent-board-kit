@@ -217,7 +217,7 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 ## 6. Templates
 
 - Placeholders: `{{OWNER_NAME}}`, `{{OWNER_SHORT}}`, `{{BOARD_DIR}}`, `{{WORKTREE_ROOT}}`, `{{VAULT_DIR}}`,
-  `{{AGENT_COMMS_DIR}}`, `{{PYTHON}}`, `{{BACKLOG_EXE}}`, `{{STATUS_OWNER_REVIEW}}`.
+  `{{AGENT_COMMS_DIR}}`, `{{BROWSER_PORT}}`, `{{PYTHON}}`, `{{BACKLOG_EXE}}`, `{{STATUS_OWNER_REVIEW}}`.
   Also available: `{{VAULT_BACKLOG_FOLDER}}`; `{{HOOKS_DIR}}` (`~/.claude/hooks`, for
   `settings.hooks.json`), `{{CLAUDE_DIR}}` (`~/.claude`), `{{AGENT_BOARD_DIR}}` (`~/.agent-board`), all as
   absolute paths with forward slashes; and one per status: `{{STATUS_TODO}}`, `{{STATUS_READY}}`,

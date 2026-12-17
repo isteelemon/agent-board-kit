@@ -303,6 +303,7 @@ def placeholders(cfg: dict, paths: "Paths") -> dict:
         "VAULT_DIR": cfg["vault_dir"] or "",
         "VAULT_BACKLOG_FOLDER": cfg["vault_backlog_folder"] or "",
         "AGENT_COMMS_DIR": cfg["agent_comms_dir"] or "",
+        "BROWSER_PORT": cfg["browser_port"],
         "PYTHON": cfg["python"],
         "BACKLOG_EXE": cfg["backlog_exe"],
         "CLAUDE_DIR": posix(paths.claude),
