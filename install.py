@@ -861,6 +861,24 @@ def task_exists(name: str) -> bool:
     return subprocess.run(["schtasks", "/Query", "/TN", name], capture_output=True).returncode == 0
 
 
+def task_allows_battery(name: str) -> bool | None:
+    """Whether the scheduled task's settings already allow a run on battery; None if that can't be told (the
+    PowerShell call failed or its JSON didn't parse), so the caller neither claims 'same' nor overwrites
+    blindly. schtasks /XML is not used here: piped through subprocess it comes back mangled by the console
+    code page although it declares UTF-16 (the declared and the actual encoding disagree)."""
+    cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+           f"(Get-ScheduledTask -TaskName '{name}').Settings "
+           "| Select-Object DisallowStartIfOnBatteries, StopIfGoingOnBatteries | ConvertTo-Json -Compress"]
+    r = subprocess.run(cmd, capture_output=True)
+    try:
+        settings = json.loads(r.stdout.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(settings, dict) or "DisallowStartIfOnBatteries" not in settings:
+        return None
+    return settings["DisallowStartIfOnBatteries"] is False and settings["StopIfGoingOnBatteries"] is False
+
+
 def plan_schedule(plan: Plan) -> None:
     if not plan.cfg.get("vault_dir"):
         old = plan.manifest.get("scheduled_task")
@@ -878,8 +896,19 @@ def plan_schedule(plan: Plan) -> None:
         plan.warn("todo", "vault mirror", f"add a cron line: */5 * * * * {plan.cfg['python']} -I {posix(script)}")
         return
     if task_exists(SCHEDULED_TASK):
-        plan.say("same", f"scheduled task {SCHEDULED_TASK!r}")
         plan.manifest["scheduled_task"] = SCHEDULED_TASK
+        allows_battery = task_allows_battery(SCHEDULED_TASK)
+        if allows_battery:
+            plan.say("same", f"scheduled task {SCHEDULED_TASK!r}")
+            return
+        # a previous --apply that created the task but failed on the powershell step (or any other way the
+        # settings ended up wrong) leaves a task a re-run never fixes otherwise: it exists, so "same" skipped
+        # the check that only ran at creation. Re-apply the power settings here too, every run.
+        note = "battery settings unknown, re-applying" if allows_battery is None else "allow on battery"
+        plan.say("fix", f"scheduled task {SCHEDULED_TASK!r}", note)
+        plan.steps.append(lambda: subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                                                  ALLOW_ON_BATTERY.format(name=SCHEDULED_TASK)],
+                                                 check=True, capture_output=True))
         return
     plan.say("create", f"scheduled task {SCHEDULED_TASK!r}", "vault mirror every 5 minutes")
     plan.manifest["scheduled_task"] = SCHEDULED_TASK
