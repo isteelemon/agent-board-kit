@@ -25,17 +25,17 @@ If the vault has a note `How this vault works`, follow it: it says where a note 
   ticket key / PR number / task ID{{#VAULT}} and the `[[vault note]]` link. Business context (findings, reasons,
   the handover of an analysis) goes into the vault only; the card links to it{{/VAULT}}.
 - **Pick up:** for "work on TASK-n", read it first (`backlog task view task-n --plain`), then set
-  `-s "In Progress"`, add `--plan`, and append notes as you go (`--append-notes`).
-- **Finish:** check the acceptance criteria (`--check-ac n`), write `--final-summary`, and set `-s Done` only when
-  the work is verified. If the work waits on {{OWNER_NAME}} or someone else, set `-s Waiting` and say what it waits
+  `-s "{{STATUS_IN_PROGRESS}}"`, add `--plan`, and append notes as you go (`--append-notes`).
+- **Finish:** check the acceptance criteria (`--check-ac n`), write `--final-summary`, and set `-s "{{STATUS_DONE}}"` only when
+  the work is verified. If the work waits on {{OWNER_NAME}} or someone else, set `-s "{{STATUS_WAITING}}"` and say what it waits
   for in the notes.
 - Edit tasks only through the CLI or web board, never the markdown files{{#VAULT}} or the vault mirror notes{{/VAULT}}.
   The web view (`backlog browser`, the herdr board's Details button) is for description and AC only: status moves
   and assignees stay with the herdr board and `claim.py`.
-- **Agent pickup:** tasks in the column **Ready for Agent** may be taken by any agent; only {{OWNER_NAME}} (or the
+- **Agent pickup:** tasks in the column **{{STATUS_READY}}** may be taken by any agent; only {{OWNER_NAME}} (or the
   reviewer, for rework, or the manager, for tickets it wrote from {{OWNER_NAME}}'s own tasks and ideas) moves tasks
   into it. Claim with `{{PYTHON}} -I {{BOARD_DIR}}/tools/claim.py` (next free task) or `... --task TASK-n`: under a
-  lock it sets *In Progress* and assignee `@<HC_TERMINAL_ID>`; never claim by editing the status yourself. A task
+  lock it sets *{{STATUS_IN_PROGRESS}}* and assignee `@<HC_TERMINAL_ID>`; never claim by editing the status yourself. A task
   the herdr board sends you ("Board task TASK-n is assigned to you") is already claimed. A self-claim only takes
   tasks for the model you run now: `claim.py` skips tasks with another model (labels `model-*`) and Opus tasks
   while the one Opus slot is taken; never change your model or effort yourself (no `/model`, no `/effort`).
@@ -48,29 +48,29 @@ If the vault has a note `How this vault works`, follow it: it says where a note 
     `Vault: [[Note]], [[Note]]` (notes you created or changed), or `Vault: none - <reason>`. The reviewer checks
     it with `tools/vault_check.py` and sends the task back if it fails.
 {{/VAULT}}
-  - **Hand in:** check the AC you met, write `--final-summary`, set `-s "Agent Review"` (never Done), then stop.
+  - **Hand in:** check the AC you met, write `--final-summary`, set `-s "{{STATUS_AGENT_REVIEW}}"` (never {{STATUS_DONE}}), then stop.
     The reviewer reviews it and forwards it to {{OWNER_NAME}}.
   - **Stay in scope:** do only what the description and AC ask. Anything else you notice (nice-to-have, refactor,
     pre-existing bug, extra test, doc gap) is a new card, not a fix: first `backlog task list --search "<keywords>"
-    --plain`, and if nothing covers it, `backlog task create "<title>" -s "To Do" --priority low -l nice-to-have -l theme-<key>
+    --plain`, and if nothing covers it, `backlog task create "<title>" -s "{{STATUS_TODO}}" --priority low -l nice-to-have -l theme-<key>
     -d "Found while working on TASK-n (@<you>). <what and why it matters, file:line>"`. Use `-l follow-up` with
-    `--priority medium` only for a real defect. Never put your own cards in Ready for Agent: {{OWNER_NAME}}
+    `--priority medium` only for a real defect. Never put your own cards in {{STATUS_READY}}: {{OWNER_NAME}}
     decides. List them in your final summary (`Follow-ups: TASK-a, TASK-b`). At most 3 per task; batch the rest
     into one card.
   - **Label `rework`:** it came back from review. Read the last `Review findings` in the notes first, fix exactly
     those, nothing more, and continue in the recorded worktree/branch.
-  - **Waiting nudge:** if the board sends you a prompt starting "Waiting limit: TASK-n has been in Waiting ...",
+  - **Waiting nudge:** if the board sends you a prompt starting "Waiting limit: TASK-n has been in {{STATUS_WAITING}} ...",
     write a hand-over summary into the notes (`--append-notes`: done, open, the exact question for {{OWNER_NAME}},
-    branch, worktree), then run `claim.py --park TASK-n` and stop. Parking keeps the task in Waiting but clears you
-    as assignee, so you can get the next free task. Park only a Waiting task you hold.
-  - **Continue a parked task:** a task you pick up from Ready for Agent with a `Parked by` line in the notes: read
+    branch, worktree), then run `claim.py --park TASK-n` and stop. Parking keeps the task in {{STATUS_WAITING}} but clears you
+    as assignee, so you can get the next free task. Park only a {{STATUS_WAITING}} task you hold.
+  - **Continue a parked task:** a task you pick up from {{STATUS_READY}} with a `Parked by` line in the notes: read
     the parked summary and {{OWNER_NAME}}'s answer in the notes first, then continue in the recorded worktree/branch
     (do not start a new one).
-  - Needs {{OWNER_NAME}}: `-s Waiting` with the question in the notes, then stop. Can't do it:
+  - Needs {{OWNER_NAME}}: `-s "{{STATUS_WAITING}}"` with the question in the notes, then stop. Can't do it:
     `claim.py --release TASK-n` (with what you found in the notes; the task won't come back to you, another agent
     takes it).
 {{#AGENT_COMMS}}
   - **Agent_Comms is the manager's job.** As a pool worker never read, check or write the Agent_Comms folder
-    (the hook stays silent for board agents); something a task needs from another agent goes into Waiting.
+    (the hook stays silent for board agents); something a task needs from another agent goes into {{STATUS_WAITING}}.
 {{/AGENT_COMMS}}
-  - Tasks {{OWNER_NAME}} works on with you directly (not via pickup) still finish with Done as above.
+  - Tasks {{OWNER_NAME}} works on with you directly (not via pickup) still finish with {{STATUS_DONE}} as above.
