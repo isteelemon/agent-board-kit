@@ -52,6 +52,13 @@ class FreshInstall(unittest.TestCase):
         self.assertNotIn("stopped", out)
         cfg = json.loads((self.home / ".agent-board/config.json").read_text(encoding="utf-8"))
         self.assertEqual(cfg["projects"], ["ACME", "Blue / Green"])
+        self.assertEqual(cfg["empty_tab_minutes"], 5)
+        self.assertEqual(cfg["finished_terminal_minutes"], 1440)
+        mod = self.home / ".config/herdr-app/mods/taskboard"
+        local = json.loads((mod / "local.json").read_text(encoding="utf-8"))
+        self.assertEqual(local["empty_tab_minutes"], 5)
+        self.assertEqual(local["finished_terminal_minutes"], 1440)
+        self.assertTrue((mod / "sweep.js").is_file())
         board, vault = Path(cfg["board_dir"]), Path(cfg["vault_dir"])
         self.assertTrue((board / "backlog/config.yml").is_file())
         themes = json.loads((board / "themes.json").read_text(encoding="utf-8"))["themes"]

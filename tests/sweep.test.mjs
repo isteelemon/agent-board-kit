@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { ageMinutes, planTabSweep, staleFinished, sweepFinished } from "../herdr/mods/taskboard/sweep.js";
+
+const MIN = 60000;
+assert.equal(ageMinutes("12", 5), 12);
+for (const v of [null, undefined, "", true, 0, -1, 1.5, "oops", Infinity, 43201]) assert.equal(ageMinutes(v, 5), 5);
+const tabs = ["empty", "gone", "live", "page", "mixed", "shown", "selected", "unknown"]
+  .map((id) => ({ id, panes: id === "empty" ? 0 : id === "mixed" ? 2 : 1, active: id === "selected" }));
+const panes = [
+  { tab: "gone", terminal: "t1" }, { tab: "live", terminal: "t2" },
+  { tab: "page", mod: "file-editor" }, { tab: "mixed", mod: "agent-usage" },
+  { tab: "mixed", terminal: "t1" }, { tab: "shown", terminal: "t1" },
+  { tab: "selected", terminal: "t1" },
+];
+const live = new Set(["t2"]);
+const plan = (records, now, ps = panes, ts = tabs) => planTabSweep(ts, ps, live, records, now, 5 * MIN, "shown");
+const first = plan({}, 0);
+assert.deepEqual(first, { toClose: [], records: { empty: 0, gone: 0 } });
+assert.deepEqual(plan(first.records, 5 * MIN - 1).toClose, []);
+assert.deepEqual(plan(first.records, 5 * MIN).toClose, ["empty", "gone"]);
+assert.deepEqual(first.records, { empty: 0, gone: 0 }); // input not mutated
+assert.deepEqual(plan(first.records, 6 * MIN, panes, tabs.filter((t) => t.id !== "empty")).records, { gone: 0 });
+live.add("t1");
+assert.deepEqual(plan(first.records, 6 * MIN).records, { empty: 0 });
+live.delete("t1");
+assert.equal(plan({ gone: 99 * MIN }, 7 * MIN).records.gone, 7 * MIN);
+assert.deepEqual(plan(first.records, 6 * MIN, panes, tabs.map((t) => ({ ...t, active: true }))).toClose, []);
+const selected = plan(first.records, 6 * MIN, panes, tabs.map((t) => ({ ...t, active: t.id === "gone" })));
+assert.equal(selected.records.gone, undefined);
+assert.equal(plan(selected.records, 7 * MIN).records.gone, 7 * MIN);
+assert.equal(plan(first.records, 6 * MIN, [...panes, { tab: "empty", mod: "file-editor" }],
+  tabs.map((t) => ({ ...t, panes: t.id === "empty" ? 1 : t.panes }))).records.empty, undefined);
+assert.deepEqual(planTabSweep([], [], live, first.records, 6 * MIN, MIN), { toClose: [], records: {} });
+
+const detail = (address, state, finished_ms) => ({ address, state, finished_ms });
+assert.deepEqual(staleFinished([
+  detail("t1", "finished", 0), detail("t2", "live", 0), detail("t3", "finished", MIN),
+  detail("t4", "finished", null), detail("t5", "finished", NaN), detail("t6", "finished", -1),
+  detail("t7", "finished", 10 * MIN),
+], 5 * MIN, 5 * MIN), ["t1"]);
+
+const calls = [];
+const result = (obj) => ({ code: 0, stdout: JSON.stringify(obj), stderr: "" });
+const fake = async (args) => {
+  calls.push(args);
+  if (args[0] === "ls") return result({ terminals: [
+    { address: "t1", state: "finished" }, { address: "t2", state: "live", status: "done" },
+    { address: "t3", state: "finished" }, { address: "t4", state: "finished" },
+    { address: "t5", state: "finished" }, { address: "t6", state: "finished" },
+  ] });
+  if (args[0] === "get") return result(detail(args[2], args[2] === "t4" ? "live" : "finished", args[2] === "t3" ? 5 * MIN : 0));
+  if (args[0] === "rm") return result({ removed: args[1] });
+  assert.fail("unexpected hc call");
+};
+assert.deepEqual(await sweepFinished(fake, 5 * MIN, 5 * MIN, () => new Set(["t5"])), ["t1", "t6"]);
+assert.deepEqual(calls.filter((a) => a[0] === "rm"), [["rm", "t1"], ["rm", "t6"]]);
+assert.ok(!calls.some((a) => a.includes("t2") || a.includes("t5") || a[0] === "kill"));
+await assert.rejects(sweepFinished(async () => ({ code: 1, stderr: "failed" }), MIN, MIN, () => new Set()), /failed/);
+await assert.rejects(sweepFinished(async () => result({}), MIN, MIN, () => new Set()), /lacks terminals/);
+await assert.rejects(sweepFinished(async (args) => {
+  if (args[0] === "ls") return result({ terminals: [detail("t1", "finished", 0)] });
+  if (args[0] === "get") return result(detail("t1", "finished", 0));
+  return { code: 1, stderr: "terminal became live" };
+}, MIN, MIN, () => new Set()), /became live/);
+// A tab/peek opened during get protects that history before rm.
+let protectedNow = false;
+assert.deepEqual(await sweepFinished(async (args) => {
+  if (args[0] === "ls") return result({ terminals: [detail("t1", "finished", 0)] });
+  protectedNow = true;
+  assert.equal(args[0], "get");
+  return result(detail("t1", "finished", 0));
+}, MIN, MIN, () => new Set(protectedNow ? ["t1"] : [])), []);
+console.log("sweep.test.mjs ok");

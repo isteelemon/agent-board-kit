@@ -17,6 +17,8 @@
   "browser_port": 6420,
   "done_shown": 12,
   "waiting_limit_minutes": 5,
+  "empty_tab_minutes": 5,
+  "finished_terminal_minutes": 1440,
   "hc_exe": null,
   "owner_kept_files": [],
   "deny_words_file": "~/.agent-board/deny-words.txt",

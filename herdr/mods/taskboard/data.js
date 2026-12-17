@@ -24,6 +24,7 @@ import { byRole } from "./order.js";
 import { parseThemes } from "./themes.js";
 import { doneShown } from "./themefilter.js";
 import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
+import { ageMinutes, TAB_SWEEP_MINUTES, DEFAULT_FINISHED_MINUTES } from "./sweep.js";
 import { isRestarting } from "./release.js";
 import { compareIds } from "./stories.js";
 import { isIn, isHeld, isFree, opusTaken, waitsForOpus } from "./slots.js";
@@ -83,6 +84,8 @@ export function configFrom(cfg, path = "local.json") {
     doneShown: doneShown(cfg.done_shown), // Done column: newest cards listed while it is collapsed
     browserPortBad: cfg.browser_port != null && port(cfg.browser_port) === null ? String(cfg.browser_port) : null,
     waitingLimit: parseLimit(cfg.waiting_limit_minutes) ?? DEFAULT_LIMIT_MIN, // minutes a worker may hold a Waiting task before the nudge (waiting.js)
+    tabSweepMinutes: ageMinutes(cfg.empty_tab_minutes, TAB_SWEEP_MINUTES),
+    finishedMinutes: ageMinutes(cfg.finished_terminal_minutes, DEFAULT_FINISHED_MINUTES),
     statuses,
   };
 }
