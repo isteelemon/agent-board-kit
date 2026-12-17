@@ -54,14 +54,13 @@ const labelsOf = (x) => {
   return l;
 };
 
-let lastTab = null; // the open tab as last seen on a terminal (the focus can rest on a mod pane)
+let lastTab = null; // the open tab as last seen with focus (the focus can rest on a mod pane)
 
 // The agent of the open tab: the focused terminal if it is an agent, else the first agent terminal of the tab.
 function activeAgent() {
   const f = focused();
-  if (f && f.terminal) lastTab = f.tab;
-  else if (f && f.tab && !lastTab) lastTab = f.tab;
-  const tab = f && f.terminal ? f.tab : lastTab;
+  if (f) lastTab = f.tab;
+  const tab = f ? f.tab : lastTab;
   const isAgent = (a) => terminals().some((t) => (t.address ?? t.id) === a && t.status);
   if (f && f.terminal && isAgent(f.terminal)) return f.terminal;
   const inTab = panes().filter((p) => p.tab === tab && p.terminal && isAgent(p.terminal));
