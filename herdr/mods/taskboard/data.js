@@ -23,7 +23,7 @@ import { APPS, CLAUDE, formProblem, tabArgs, labelPlan, appeared, previousHolder
 import { parseThemes } from "./themes.js";
 import { doneShown } from "./themefilter.js";
 import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
-import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, typable, MODEL_NOW_LABEL } from "./models.js";
+import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, typable, atPrompt, MODEL_NOW_LABEL } from "./models.js";
 
 export const MOD = "taskboard"; // this mod's folder name under mods/ (rename here too if the folder is renamed)
 export const ROLE_LABEL = "pickup"; // "yes" = pool worker, "reviewer" = the reviewer, "manager" = the manager
@@ -383,6 +383,7 @@ export async function sendFresh(address, text) {
 // with hc keys, not hc send: send wraps text in <hc> tags. A terminal whose program is Claude itself ends with it:
 // that is reported, the board can't start it again.
 const EXIT_WAIT_MS = 15000;
+const PROMPT_WAIT_MS = 5000;
 const START_WAIT_MS = 60000;
 const STEP_MS = 500;
 const isClaude = (j) => /^claude(\.exe)?$/i.test(j?.foreground?.name ?? "");
@@ -421,6 +422,10 @@ export async function restartClaude(address, run, sleep) {
     j = await terminal(address);
     if (j.state !== "live") throw new Error(`${address} ended with Claude (its program was Claude, not a shell); start it again by hand`);
   }
+  // Claude stops reporting about a second before its process ends and the shell's prompt is back (measured 2026-12-17);
+  // keys typed in between can go to the closing Claude ("claud" lost, the shell got "e --model opus"). So wait for the
+  // prompt. A prompt atPrompt doesn't know: type after PROMPT_WAIT_MS, Claude has long ended by then.
+  for (let waited = 0; waited < PROMPT_WAIT_MS && !atPrompt((await hc(["read", address])).stdout); waited += STEP_MS) await sleep(STEP_MS);
   await keys(address, [...typedKeys(line), "enter"]);
   for (let waited = 0; !ready(j); waited += STEP_MS) {
     if (waited >= START_WAIT_MS) throw new Error(`Claude in ${address} wasn't ready within ${START_WAIT_MS / 1000} s; see its tab`);

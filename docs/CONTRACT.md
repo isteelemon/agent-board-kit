@@ -275,7 +275,8 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   the manager: it always runs on Opus (see "Manager" below).
 - **Restart per hand-out and reviewer round** (and a manager's messages round when it isn't on Opus). The taskboard never types `/model` or `/effort` (both save their
   value to `~/.claude/settings.json`, which the board must never write). Instead it ends the agent's Claude by
-  typing `/exit` (`hc keys`), waits until Claude no longer runs there (foreground and status, see below), types
+  typing `/exit` (`hc keys`), waits until Claude no longer runs there (foreground and status, see below) and the
+  shell's prompt is back (`models.js` `atPrompt`; about 1 s later, keys typed before that can be lost), types
   `claude --model <x> [--effort <y>]` + Enter into the shell left behind (`hc keys`, one key per character: `hc send`
   would wrap the text in `<hc>` tags), waits until Claude reports idle, writes `model_now=<x>`, then sends the
   prompt (`hc send`). The restart replaces `/clear`.

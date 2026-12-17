@@ -84,6 +84,13 @@ export const typable = (text) => TYPABLE.test(String(text));
 export const typedKeys = (text) =>
   [...String(text)].map((c) => (c === " " ? "space" : /[A-Z]/.test(c) ? `shift+${c.toLowerCase()}` : c));
 
+// the terminal's text ends in a shell prompt: PowerShell ("PS C:\work>", also with "(.venv) " before it), or bash and
+// zsh ($, # or % standing alone; "week 6%" in a status line is not one)
+export const atPrompt = (text) => {
+  const last = String(text ?? "").split("\n").map((l) => l.trimEnd()).filter(Boolean).pop() ?? "";
+  return /^(\(.*\) )?PS .*>$/.test(last) || /(^|\s)[$#%]$/.test(last);
+};
+
 // the command line that starts the agent's Claude for a run
 export const startLine = (run) => `claude --model ${run.model}${run.effort && run.effort !== "default" ? ` --effort ${run.effort}` : ""}`;
 

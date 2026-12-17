@@ -1,7 +1,7 @@
 // Tests the start line the board types into an agent's shell (herdr/mods/taskboard/models.js, TASK-75).
 // Run: node tests/models.test.mjs   (no Node on PATH: ELECTRON_RUN_AS_NODE=1 "<VS Code>/Code.exe" tests/models.test.mjs)
 import assert from "node:assert/strict";
-import { reviewerRun, runFor, startLine, typedKeys, typable, modelChoices, fixedModel, managerRun } from "../herdr/mods/taskboard/models.js";
+import { reviewerRun, runFor, startLine, typedKeys, typable, atPrompt, modelChoices, fixedModel, managerRun } from "../herdr/mods/taskboard/models.js";
 
 // the keys hc keys accepts (checked against a live shell on 2026-12-10); everything typed must be one of these
 const KEYS = new Set([..."abcdefghijklmnopqrstuvwxyz0123456789./-'\\=,[]", "space", "enter",
@@ -46,5 +46,11 @@ assert.equal(managerRun({}).restart, true); // started by hand: no model_now, re
 assert.equal(managerRun(undefined).restart, true);
 assert.equal(startLine(managerRun({ effort: "low" }).run), "claude --model opus --effort low");
 assert.deepEqual(modelChoices("pool"), ["sonnet", "opus", "haiku"]);
+
+// the shell's prompt is back after /exit: only then is the start line typed
+for (const t of ["Resume this session with:\nclaude --resume 1\nPS C:\\git\\x>", "PS C:\\git\\x> \n\n\n", "(.venv) PS C:\\x>", "user@pc MINGW64 ~/x (main)\n$ ", "me@mac dir % "])
+  assert.ok(atPrompt(t), t);
+for (const t of ["", null, "Resume this session with:\nclaude --resume 1", "PS C:\\x> claude --model opus", "> \nweek 6%\n  auto mode on", "week 6%"])
+  assert.ok(!atPrompt(t), String(t));
 
 console.log("ok");
