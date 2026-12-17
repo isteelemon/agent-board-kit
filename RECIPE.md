@@ -42,8 +42,10 @@ Start herdr-app once before installing: it writes your `keys.json`, which the in
    The first run asks for your name, your clients or projects, the board folder, your repos, the vault and the programs.
    Then you see every file it would write, merge or skip. Nothing is written yet, not even your answers.
    To skip the questions, copy `config.example.json`, fill it in and pass `--config my-config.json`.
-3. Read the list and type `y` to install. Later runs (and runs with `--config`) don't ask: `python install.py` only
-   shows, `python install.py --apply` writes.
+3. Read the list and type `y` to install. Later runs don't ask: `python install.py` only shows, `python install.py --apply`
+   writes. A dry run writes no `config.json`, so if you gave `--config my-config.json`, pass it to the apply run as well:
+   `python install.py --config my-config.json --apply`. Once `config.json` exists (after the first `--apply`), `--config`
+   is not needed any more.
 
 4. If the summary says a shortcut is taken (for example `ctrl-shift-y`), either keep
    yours or give it to the kit with `python install.py --apply --replace-key ctrl-shift-y`.
@@ -67,7 +69,8 @@ Hand your agent this section, or say "install the agent board kit in <folder> fo
    folder, vault folder or none, Agent_Comms folder or none; Python and Backlog.md you find yourself) and write them to a JSON file shaped like
    `config.example.json`. Then run `python install.py --config <that file>` (dry run) and show the person the
    list and the "Needs attention" summary.
-4. Run `python install.py --apply` only after the person agrees. Never use `--replace-key` on your own: ask
+4. Run `python install.py --config <that file> --apply` only after the person agrees (the dry run wrote no config, so
+   `--apply` needs the file again; without it an agent has no tty and the run ends with exit 2). Never use `--replace-key` on your own: ask
    per key. Never move or delete a file the installer skipped: tell the person and let them decide.
 5. Check the result as in *Done when* below.
 
