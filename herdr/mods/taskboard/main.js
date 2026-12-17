@@ -234,8 +234,9 @@ export default class Taskboard extends View {
     cx.spawn(async (cx) => {
       try {
         this.tasks = await readTasks(this.cfg);
-        this.themes = (await readThemes(this.cfg)).themes;
-        this.problem = null;
+        const r = await readThemes(this.cfg);
+        this.themes = r.themes;
+        this.problem = r.why ?? null; // a broken themes.json shows up like any other board problem
         this.when = new Date().toTimeString().slice(0, 5);
       } catch (e) {
         this.problem = String(e.message ?? e).slice(0, 200);

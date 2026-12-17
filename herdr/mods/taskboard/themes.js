@@ -9,7 +9,7 @@
 //     theme flagged "stories": true; everything else is Unsorted (theme null, listed before all themes);
 //   - "no Jira" marker: a card in a stories theme that is neither a story card, nor in a story, nor has a Jira key
 //     (/\b[A-Z][A-Z0-9_]*-\d+\b/, ASCII, case-sensitive) in its title.
-import { isStory, storyGroups } from "./stories.js";
+import { isStory } from "./stories.js";
 
 export const THEME_PREFIX = "theme-";
 export const UNSORTED = { key: null, title: "Unsorted", color: "#8a8f98" };
