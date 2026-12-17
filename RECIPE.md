@@ -14,6 +14,13 @@ the brief for a Claude agent that installs the kit; the binding rules for the ki
 
 ## Prerequisites
 
+**OpenCode users: read the temporary b.chat model warning in README.md before installing or enabling pool pickup.**
+The board's OpenCode launcher uses `opencode --model bchat/gpt-6.1-sol`; your own provider connection is required.
+Sonnet caching failed in OpenCode 2.5.1 through b.chat, and the `cacheFormat: "anthropic"` workaround removed system
+instructions in tests. Do not enable it. Verify caching **and** instruction delivery; the installer prints this
+warning on checks, dry runs and installs, but does not change existing sessions, provider config or credentials.
+Claude Code behavior is unchanged. Gateway budget scope/reset and the cause of instruction loss remain unconfirmed.
+
 `python install.py --check` lists these, with what is missing. The versions are the ones the kit was tested with; herdr
 updates itself, so yours may be newer.
 
@@ -63,6 +70,8 @@ Hand your agent this section, or say "install the agent board kit in <folder> fo
    session files with Node.js; `file-editor` reads and saves the files opened in it). Also say that the hooks
    run at every Claude Code session start (and every prompt, with Agent_Comms on) and that with a vault a
    scheduled task runs every 5 minutes.
+   Warn them about the temporary OpenCode/b.chat GPT Sol launcher, the unsafe Sonnet cache workaround, and the
+   requirement to verify caching and instructions before pool pickup (README.md).
 2. Run `python install.py --check`. Report what is missing with its download source; do not install software (or run
    `--get-backlog`) without the person's OK.
 3. Ask the person for the config values (name, clients or projects, board folder, folder of their repos, worktree

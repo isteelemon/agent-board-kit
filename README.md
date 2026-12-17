@@ -15,6 +15,28 @@ Everything stays on your computer. The kit holds no client data, and nothing you
 
 ## Set it up
 
+### Important: temporary OpenCode / b.chat model choice
+
+**The board's OpenCode launcher now uses `bchat/gpt-6.1-sol` explicitly instead of a Sonnet default.**
+This applies only to **+ Agent > OpenCode**; Claude Code workers and the Opus manager/reviewer are unchanged.
+Configure your own `bchat` provider and make that model available before using this launcher. The kit does not
+install credentials, rewrite your OpenCode config, or switch existing sessions.
+
+**Why (observed 17 December 2026 with OpenCode 2.5.1):** Sonnet through b.chat reported zero cache reads/writes
+across repeated tool steps, charging the full growing context. Setting `compatibility.cacheFormat: "anthropic"`
+restored caching, **but the agents lost their system instructions**, including skills, `AGENTS.md`, memory and
+working-directory context. **Do not use that workaround.** A gateway conversion/drop of system messages is suspected,
+not confirmed; this is not a claim that every Claude provider is affected.
+
+GPT Sol passed checks in three herdr workers: cache reuse and instruction delivery, including across a read-only
+tool step. Before enabling your pool, independently verify **both** nonzero cache reads on follow-up requests and
+that the agent can quote its real safety/role instructions from context without reading them from files. Test with
+synthetic prompts, not business data. Cache counters alone are not a safety check.
+
+Testing also exhausted a `vertex_ai` gateway budget. Whether that limit is personal or shared, and when it resets,
+is unknown. Ask your b.chat admin about your budget and safe gateway-side caching; do not assume colleagues have
+a separate allowance. The GPT alternative is temporary, not a resolution of the Sonnet issue.
+
 These steps are for Windows. macOS and Linux should work too, with two manual steps the installer prints, but nobody has
 tried them yet.
 

@@ -1225,6 +1225,21 @@ Next steps (README.md, "First day"):
   4. On the board: + Agent, once as Manager, once as Reviewer, once or more as Pool."""
 
 
+OPENCODE_NOTICE = """
+IMPORTANT - OpenCode / b.chat Sonnet caching (observed 2026-12-17, OpenCode 2.5.1)
+  Sonnet through b.chat reported zero cache reads/writes, repeatedly charging the full context.
+  Do NOT enable compatibility.cacheFormat = anthropic as a workaround: in our tests caching
+  returned but system instructions disappeared (skills, AGENTS.md, memory and environment).
+  The gateway cause is not confirmed. Missing instructions are a safety issue, not just a cost issue.
+  For now, + Agent > OpenCode explicitly launches bchat/gpt-6.1-sol instead of Sonnet.
+  Configure/connect your own bchat provider and verify BOTH cache reads and intact instructions
+  before enabling pool pickup. The kit does not install credentials or change OpenCode config.
+  Existing sessions are not switched by this installer. Claude Code models/roles are unchanged.
+  A vertex_ai budget was exhausted in testing; its owner, shared scope and reset are unknown.
+  Ask your gateway admin about budgets and safe server-side caching. See README.md for details.
+"""
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Install the agent board kit (dry run unless --apply).")
     ap.add_argument("--apply", action="store_true", help="write the changes (default: dry run)")
@@ -1242,6 +1257,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.get_backlog:
         return get_backlog()
+    if not args.uninstall:
+        print(OPENCODE_NOTICE)
     home = Path(args.home).resolve() if args.home else Path.home()
     herdr = home / ".config" / "herdr-app"
     if not args.home and os.environ.get("HERDR_APP_HOME"):

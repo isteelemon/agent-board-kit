@@ -35,11 +35,12 @@ assert.ok(typable(tabArgs({ ...f, effort: "medium" }).argv[3])); // later restar
 assert.deepEqual(labelPlan(f), [["pickup", "yes"], ["model", ""], ["effort", ""], ["model_now", "sonnet"]]);
 assert.deepEqual(labelPlan({ ...f, role: "manager", model: "opus", effort: "low" }), [["pickup", "manager"], ["model", "opus"], ["effort", "low"], ["model_now", "opus"]]);
 
-// supplier: another app starts on its own model, gets only its role, and can't be reviewer or manager
+// OpenCode explicitly starts on GPT Sol, gets only its role, and can't be reviewer or manager
 const oc = withApp({ ...f, model: "opus", effort: "high" }, "opencode");
 assert.equal(formProblem(oc), null);
 assert.ok(ownModel(oc) && !ownModel(f) && !ownModel({ folder: "C:/work", role: "yes" })); // a form without supplier = Claude
-assert.deepEqual(tabArgs(oc).argv, ["powershell", "-NoExit", "-Command", "opencode"]);
+assert.deepEqual(tabArgs(oc).argv, ["powershell", "-NoExit", "-Command", "opencode --model bchat/gpt-6.1-sol"]);
+assert.equal(tabArgs({ ...oc, model: "sonnet", effort: "low" }).argv[3], "opencode --model bchat/gpt-6.1-sol");
 assert.deepEqual(labelPlan(oc), [["pickup", "yes"]]);
 assert.deepEqual(labelPlan({ ...oc, role: "" }), [["pickup", ""]]);
 assert.equal(effectiveCount({ ...oc, count: 3 }), 3);
@@ -50,7 +51,7 @@ assert.ok(!roleAllowed(oc, "reviewer") && roleAllowed(oc, "yes") && roleAllowed(
 assert.match(formProblem({ ...oc, role: "reviewer" }), /Opus/);
 assert.match(formProblem({ ...f, app: "nope" }), /supplier/);
 assert.equal(tabArgs(withApp(oc, "claude-code")).argv[3], "claude --model opus --effort high"); // back to Claude keeps the picks
-assert.equal(formTag(oc), "Pool, OpenCode, own model");
+assert.equal(formTag(oc), "Pool, OpenCode, bchat/gpt-6.1-sol");
 assert.equal(formTag({ ...f, effort: "high" }), "Pool, sonnet · high");
 
 assert.equal(appeared(new Set(["a"]), [{ address: "a" }, { address: "b" }]).address, "b");
