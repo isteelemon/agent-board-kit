@@ -48,4 +48,6 @@ assert.equal(waitedText(0, 65 * MIN), "waiting 1h 05m");
 assert.equal(waitedText(10, 0), "waiting 0m");
 const p = nudgePrompt("TASK-1", "Waiting", "t1");
 assert.ok(p.includes("claim.py --agent t1 --park TASK-1") && !p.includes("\n"));
+const p2 = nudgePrompt("TASK-1", "Waiting", "t1", "py -I B/tools/claim.py");
+assert.ok(p2.includes("py -I B/tools/claim.py --agent t1 --park TASK-1"));
 console.log("waiting.test.mjs ok");
