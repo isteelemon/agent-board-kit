@@ -18,6 +18,7 @@
   "done_shown": 12,
   "waiting_limit_minutes": 5,
   "hc_exe": null,
+  "owner_kept_files": [],
   "deny_words_file": "~/.agent-board/deny-words.txt",
   "statuses": {
     "refine": "To Be Refined",

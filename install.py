@@ -400,6 +400,14 @@ def owned(plan: Plan, target: Path, current: bytes) -> bool:
     return plan.manifest.get("files", {}).get(posix(target)) == sha(current)
 
 
+def kept_by_owner(plan: Plan, target: Path) -> bool:
+    """The owner keeps this file on purpose (config key owner_kept_files: path endings such as
+    "manager/MANAGER.md"): an existing copy is left alone and not reported as needing attention."""
+    t = posix(target)
+    return any(t == posix(k) or t.endswith("/" + posix(k).lstrip("/"))
+               for k in plan.cfg.get("owner_kept_files") or [])
+
+
 def plan_file(plan: Plan, target: Path, data: bytes) -> None:
     plan.considered.add(posix(target))
     current = read_bytes(target)
@@ -410,6 +418,9 @@ def plan_file(plan: Plan, target: Path, data: bytes) -> None:
         else:
             # identical, but not written by the kit: the user's own, so not recorded (--uninstall leaves it)
             plan.say("same", target, "already there, not written by the kit; left as yours")
+        return
+    if current is not None and kept_by_owner(plan, target):
+        plan.say("keep", target, "yours (owner_kept_files)")
         return
     if current is not None and not owned(plan, target, current):
         why = "changed since the kit wrote it" if posix(target) in plan.manifest.get("files", {}) \

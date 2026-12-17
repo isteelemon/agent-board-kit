@@ -104,6 +104,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
 | `waiting_limit_minutes` | integer | default of the taskboard strip's Waiting limit: minutes a board worker may hold a task in Waiting before the strip (Manager on) nudges it to write a hand-over summary and park the task (`claim.py --park`, section 14); the strip's input field overrides it and keeps its value across restarts; invalid = 5 | default `5` |
 | `agent_default_folder` | path or null | the folder the taskboard's "+ Agent" form starts with (the form opens a tab running Claude, or another installed agent app, there, with the chosen role, model and effort, or up to four such tabs one after another for Pool/Off; the folders of the running agents are offered next to it); null = the field starts empty | default `null` |
+| `owner_kept_files` | list of strings | kit files the owner keeps as their own version, as path endings with `/` (e.g. `"manager/MANAGER.md"`, `".claude/agents/secretary.md"`); `install.py` leaves an existing copy that differs from the kit alone and lists it as `keep`, not under Needs attention (so it no longer exits 3 because of it); a missing file is still written | default `[]` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
 | `statuses` | object | board column names, keys below | |
 
