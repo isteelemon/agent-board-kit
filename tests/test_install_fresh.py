@@ -138,6 +138,54 @@ class WriteManifestOnInterrupt(unittest.TestCase):
         record = json.loads(paths.manifest.read_text(encoding="utf-8"))
         self.assertEqual(record["files"].get(install.posix(written)), install.sha(b"x"))
 
+    def test_interrupted_update_keeps_pending_old_entry_and_rerun_updates_it(self):
+        for error in (KeyboardInterrupt, OSError):
+            with self.subTest(error=error.__name__), tempfile.TemporaryDirectory() as folder:
+                home = Path(folder)
+                state = home / ".agent-board"
+                paths = install.Paths(home=home, herdr=home / ".config/herdr-app", claude=home / ".claude",
+                                      state=state, config=state / "config.json", manifest=state / "installed.json")
+                targets = [home / "first.txt", home / "pending.txt"]
+                old_files = {}
+                for target in targets:
+                    target.write_bytes(b"old")
+                    old_files[install.posix(target)] = install.sha(b"old")
+                state.mkdir()
+                paths.manifest.write_bytes(install.dumps({"files": old_files}))
+
+                def build_plan(_args, _paths):
+                    record = install.load_json(paths.manifest, "installed.json")
+                    plan = install.Plan(cfg={}, paths=paths, apply=True, test_home=True, manifest=record)
+                    for target in targets:
+                        install.plan_file(plan, target, b"new")
+                    return plan
+
+                interrupted = build_plan(None, paths)
+
+                def stop():
+                    raise error()
+
+                interrupted.steps.insert(1, stop)
+                args = ["--home", str(home), "--no-check", "--apply"]
+                with mock.patch.object(install, "prerequisites", return_value=([], [])), \
+                        redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    with mock.patch.object(install, "build_plan", return_value=interrupted):
+                        if error is KeyboardInterrupt:
+                            with self.assertRaises(KeyboardInterrupt):
+                                install.main(args)
+                        else:
+                            self.assertEqual(install.main(args), 1)
+                    record = install.load_json(paths.manifest, "installed.json")
+                    self.assertEqual(record["files"], {install.posix(targets[0]): install.sha(b"new"),
+                                                       install.posix(targets[1]): install.sha(b"old")})
+                    self.assertEqual(targets[1].read_bytes(), b"old")
+                    with mock.patch.object(install, "build_plan", side_effect=build_plan):
+                        self.assertEqual(install.main(args), 0)
+                record = install.load_json(paths.manifest, "installed.json")
+                for target in targets:
+                    self.assertEqual(target.read_bytes(), b"new")
+                    self.assertEqual(record["files"][install.posix(target)], install.sha(b"new"))
+
 
 class GetBacklog(unittest.TestCase):
     def test_wrong_checksum_writes_nothing(self):

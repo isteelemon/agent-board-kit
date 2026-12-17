@@ -1210,8 +1210,8 @@ def write_manifest(plan: Plan) -> None:
         cur = read_bytes(Path(path))
         if cur is None:
             continue
-        if path in plan.new_files and sha(cur) == plan.new_files[path]:
-            files[path] = plan.new_files[path]
+        if path in plan.new_files and sha(cur) in (plan.new_files[path], old.get("files", {}).get(path)):
+            files[path] = sha(cur)
         elif path in old.get("files", {}) and path not in plan.new_files and sha(cur) != old["files"][path]:
             files[path] = old["files"][path]
     new = {"version": MANIFEST_VERSION, "kit": posix(KIT), "files": files,
