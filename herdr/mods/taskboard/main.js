@@ -34,6 +34,7 @@ import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
 import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking, openOverlay, focused, layout } from "herdr";
 import { isPageTab, isTallTab, findNode, tabCommands } from "./pagetab.js";
 import { planNames, planTabNames } from "./names.js";
+import { planTabOrder } from "./order.js";
 import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedText } from "./waiting.js";
 import { sections, noJira } from "./themes.js";
 import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
@@ -178,6 +179,7 @@ export default class Taskboard extends View {
     });
     cx.timer.every(1000, (cx) => {
       if (this.cfg?.ok && !this.reading && Date.now() - this.lastRead >= SAFETY_MS) this.refresh(cx);
+      if (this.part === "strip" && this.cfg?.ok) this.orderTabs();
       cx.notify(); // agent statuses come from Herdr: redraw to follow them
     });
     if (this.part === "strip") {
@@ -287,6 +289,12 @@ export default class Taskboard extends View {
     }
   }
 
+  // strip only, every second: the agents' tabs stand manager, reviewer, pool, like the agent line (order.js). Only
+  // moves when the order is off (a new agent, a changed role, a tab dragged elsewhere). Runs with Manager off too.
+  orderTabs() {
+    const list = agentList(this.cfg, this.tasks).map((a) => ({ tab: a.tabId, role: a.role }));
+    for (const m of planTabOrder(spaces(), list)) run("tab.move", { id: m.tab, index: m.index });
+  }
 
   // the Waiting limit in minutes: the strip's field (shared), else the config default
   waitLimit() { return effectiveLimit(shared(WAIT_LIMIT), this.cfg?.waitingLimit); }

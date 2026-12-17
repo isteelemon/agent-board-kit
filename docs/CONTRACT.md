@@ -175,6 +175,9 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   while the tab is unnamed or still has the board's name: a name typed by hand wins until it is cleared. An agent
   with no role and no task, or gone: the tab gets its number back. The agent chips show the tab number.
   Test: `tests/names.test.mjs`.
+- **Order:** agents stand manager, reviewer, pool, then those without a role, on the agent line and in the tab bar (`order.js`).
+  The strip checks once a second and moves tabs (`tab.move`) only within a space and only among the places the agents'
+  tabs already have; other tabs stay put, and pool tabs keep the order the owner drags them into.
 - **Story filter and colours** (taskboard, `stories.js`; spec: vault decision "Story filter and colours on the
   taskboard"). The columns view gets a chip row above the columns (only when story cards exist): `All`, one chip
   `▤ KEY` per story card (label `jira`) in its colour, and `No story (n)`. Chips are multi-select; `All` clears the

@@ -20,6 +20,7 @@
 // owner_review, waiting, done).
 import { exec, hc, run, readTextFile, appHome, home, terminals, agents } from "herdr";
 import { APPS, CLAUDE, formProblem, tabArgs, labelPlan, appeared, previousHolders } from "./newagent.js";
+import { byRole } from "./order.js";
 import { parseThemes } from "./themes.js";
 import { doneShown } from "./themefilter.js";
 import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
@@ -284,7 +285,7 @@ const labelsOf = (x) => {
   return l;
 };
 
-// every agent Herdr shows, with its role and the board task it holds
+// every agent Herdr shows, with its role and the board task it holds; manager, reviewer, pool, the rest (order.js)
 export function agentList(cfg, tasks) {
   const labels = new Map(terminals().map((x) => [x.address ?? x.id, labelsOf(x)]));
   const held = new Map();
@@ -292,7 +293,7 @@ export function agentList(cfg, tasks) {
     const a = assignee(t);
     if (a && isHeld(cfg, t)) held.set(a, t.id);
   }
-  return agents().map((a) => {
+  return byRole(agents().map((a) => {
     const l = labels.get(a.address) ?? {};
     const v = l[ROLE_LABEL];
     return {
@@ -301,7 +302,7 @@ export function agentList(cfg, tasks) {
       app: a.app && a.app !== CLAUDE ? a.app : null, // another agent app, on its own model (TASK-91); null = Claude
       labels: l, model: agentModel(l), effort: agentEffort(l), modelNow: agentModelNow(l), // models.js: null = not set
     };
-  });
+  }));
 }
 
 const resting = (a) => a.status === "idle" || a.status === "done";
