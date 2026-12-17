@@ -23,7 +23,10 @@ import { APPS, CLAUDE, formProblem, tabArgs, labelPlan, appeared, previousHolder
 import { parseThemes } from "./themes.js";
 import { doneShown } from "./themefilter.js";
 import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
+import { isIn, isHeld, isFree, opusTaken, waitsForOpus } from "./slots.js";
 import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, typable, MODEL_NOW_LABEL } from "./models.js";
+
+export { isIn, isHeld, isFree, opusTaken, waitsForOpus };
 
 export const MOD = "taskboard"; // this mod's folder name under mods/ (rename here too if the folder is renamed)
 export const ROLE_LABEL = "pickup"; // "yes" = pool worker, "reviewer" = the reviewer, "manager" = the manager
@@ -258,22 +261,6 @@ export function sortTasks(list, key, doneLimit = DONE_SHOWN) { // doneLimit: how
     || (PRIO[a.priority] ?? 3) - (PRIO[b.priority] ?? 3) || (a.ordinal ?? 1e12) - (b.ordinal ?? 1e12) || num(a.id) - num(b.id));
 }
 const num = (id) => Number(String(id).split("-").pop()) || 1e12;
-
-export const isIn = (cfg, t, key) => t.status === cfg.statuses[key];
-// a task an agent holds: In Progress or Waiting
-export const isHeld = (cfg, t) => isIn(cfg, t, "in_progress") || isIn(cfg, t, "waiting");
-
-// free = what claim.py would take: in Ready for Agent, dependencies done, nobody holds it
-// tasks (optional): the board's tasks; with them a model-opus task is not free while the Opus slot is taken (claim.py
-// would exit 3 for it). Without them the slot is not checked.
-export const isFree = (cfg, t, tasks) => isIn(cfg, t, "ready") && t.isReady !== false && !(t.assignees ?? []).length
-  && !(tasks && waitsForOpus(cfg, t, tasks));
-
-const hasLabel = (t, label) => (t.labels ?? []).some((l) => String(l).toLowerCase() === label);
-// claim.py opus_taken(): an In Progress task labelled run-opus holds the one Opus slot (the reviewer and manager never
-// claim, so every holder here is a pool worker)
-export const opusTaken = (cfg, tasks) => tasks.some((x) => isIn(cfg, x, "in_progress") && hasLabel(x, "run-opus"));
-export const waitsForOpus = (cfg, t, tasks) => hasLabel(t, "model-opus") && opusTaken(cfg, tasks);
 
 // ---- agents and roles ----------------------------------------------------------------------------------------
 
