@@ -32,6 +32,9 @@ agent that released it (otherwise the board's auto hand-out hands it straight ba
 in a loop); another agent may take it, and --task still claims it for anyone (a hand-out by name). Moving the card
 to the ready column on the herdr board clears the released-* labels.
 
+Edit locks (TASK-21): --release and --park then run `<board_dir>/tools/herdr/modlock.py sweep` (when that file
+exists), which drops the herdr edit locks of every task that is no longer In Progress. Best effort.
+
 Park (TASK-94, vault decision "Waiting limit for board workers", rule 7): --park TASK-5 clears the assignee of a
 Waiting task the caller holds and appends a note; the task stays in Waiting (not Ready for Agent: Finn still has to
 answer it), under the same board lock as claim/release. It refuses (exit 3) a task that is not in Waiting or not held
@@ -301,6 +304,22 @@ def run_labels_except(model: str | None) -> str:
     return ",".join(f"{RUN_LABEL}{m}" for m in MODELS if m != model)
 
 
+def sweep_modlocks() -> None:
+    """TASK-21: after a task leaves In Progress, drop the edit locks of tasks no longer In Progress. Only when the
+    board has the optional tools/herdr/modlock.py; best effort, never fails the release or park."""
+    script = BOARD / "tools" / "herdr" / "modlock.py"
+    if not script.is_file():
+        return
+    try:
+        r = subprocess.run([sys.executable, "-I", str(script), "sweep"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=90)
+        out = r.stdout.strip()
+        if out and "swept " in out:
+            print(out)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def norm_id(task: str) -> str:
     task = task.strip().upper()
     return task if task.startswith("TASK-") else f"TASK-{task}"
@@ -325,6 +344,7 @@ def main() -> int:
                     "--append-notes", f"Released back to {READY} by @{who or 'unknown'} on {datetime.now():%Y-%m-%d %H:%M}."
                                       + (f" Not handed back to @{who} automatically." if who else ""))
         print(f"{tid} is back in {READY}")
+        sweep_modlocks()
         return 0
 
     if a.park:
@@ -346,6 +366,7 @@ def main() -> int:
             backlog("task", "edit", tid, "-a", "",
                     "--append-notes", f"Parked by @{who} on {datetime.now():%Y-%m-%d %H:%M}.")
         print(f"{tid} parked ({WAITING}, no assignee)")
+        sweep_modlocks()
         return 0
 
     if not a.agent and not a.peek:
