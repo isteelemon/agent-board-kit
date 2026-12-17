@@ -6,6 +6,7 @@ existing board's list, and plan_board() writes it into config.yml (flow list onl
 Stdlib only, Python 3.12.
 """
 import importlib.util
+import json
 import sys
 import tempfile
 import unittest
@@ -90,6 +91,69 @@ class PlanFileRecord(unittest.TestCase):
             plan = self.plan({"files": {install.posix(t): install.sha(b"x")}})
             install.plan_file(plan, t, b"x")
             self.assertEqual(plan.new_files, {install.posix(t): install.sha(b"x")})
+
+
+class HookGate(unittest.TestCase):
+    """TASK-165: same gate as PlanFileRecord above, for the hook entries status_line() and plan_settings() own
+    (plan_settings itself was fixed by TASK-38; this covers the pieces that still claimed a pre-existing match
+    without checking the install record)."""
+
+    CMD = 'AGENT_BOARD_PYTHON="python" bash "$HOME/.claude/hooks/board-role-rules.sh" 2>/dev/null || true'
+
+    def paths_in(self, tmp: Path) -> "install.Paths":
+        claude = tmp / ".claude"
+        claude.mkdir(parents=True)
+        return install.Paths(home=tmp, herdr=tmp / ".config/herdr-app", claude=claude,
+                              state=tmp / ".agent-board", config=tmp / ".agent-board/config.json",
+                              manifest=tmp / ".agent-board/installed.json")
+
+    def test_matching_hook_not_in_record_is_not_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            paths = self.paths_in(tmp)
+            (paths.claude / "settings.json").write_text(
+                json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": self.CMD,
+                                                                   "timeout": 10}]}]}}), encoding="utf-8")
+            plan = install.Plan(cfg={}, paths=paths, apply=False, test_home=True, manifest={})
+            install.plan_settings(plan, {"PYTHON": "python"}, {"VAULT": False, "AGENT_COMMS": False},
+                                  {"board-role-rules.sh"})
+            self.assertEqual(plan.manifest["hook_commands"], {})
+
+    def test_matching_hook_in_record_stays_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            paths = self.paths_in(tmp)
+            (paths.claude / "settings.json").write_text(
+                json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": self.CMD,
+                                                                   "timeout": 10}]}]}}), encoding="utf-8")
+            plan = install.Plan(cfg={}, paths=paths, apply=False, test_home=True,
+                                manifest={"hook_commands": {"SessionStart": [self.CMD]}})
+            install.plan_settings(plan, {"PYTHON": "python"}, {"VAULT": False, "AGENT_COMMS": False},
+                                  {"board-role-rules.sh"})
+            self.assertEqual(plan.manifest["hook_commands"], {"SessionStart": [self.CMD]})
+
+    def status_line_cmd(self, paths: "install.Paths") -> str:
+        return f'node "{install.posix(paths.herdr / install.STATUSLINE)}"'
+
+    def test_matching_status_line_not_in_record_is_not_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths = self.paths_in(Path(d))
+            cmd = self.status_line_cmd(paths)
+            plan = install.Plan(cfg={}, paths=paths, apply=False, test_home=True, manifest={})
+            doc = {"statusLine": {"type": "command", "command": cmd}}
+            install.status_line(plan, doc)
+            self.assertIsNone(plan.manifest["status_line"])
+
+    def test_matching_status_line_in_record_stays_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths = self.paths_in(Path(d))
+            cmd = self.status_line_cmd(paths)
+            plan = install.Plan(cfg={}, paths=paths, apply=False, test_home=True,
+                                manifest={"status_line": cmd})
+            doc = {"statusLine": {"type": "command", "command": cmd}}
+            install.status_line(plan, doc)
+            self.assertEqual(plan.manifest["status_line"], cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -540,7 +540,10 @@ def hook_script(cmd: str) -> str | None:
 
 def status_line(plan: Plan, doc: dict) -> None:
     """Claude Code hands its usage limits only to the status line command, so the Agent usage page needs one. Added
-    when there is none; another one stays (RECIPE.md says how to have both)."""
+    when there is none; another one stays (RECIPE.md says how to have both). A file that already holds the kit's
+    exact command is only taken over as the kit's if the install record already says so (TASK-165, as plan_file
+    does for a pre-existing identical file): otherwise it is left as the owner's and not claimed back by
+    --uninstall."""
     script = plan.paths.herdr / STATUSLINE
     cmd = f'node "{posix(script)}"'
     prev = plan.manifest.get("status_line")
@@ -554,9 +557,14 @@ def status_line(plan: Plan, doc: dict) -> None:
             plan.manifest["status_line"] = prev
         plan.say("leave", "statusLine", "needs Node.js; install it and re-run for Claude's limits on the usage page")
         return
-    if not cur or cur.get("command") != cmd:
-        doc["statusLine"] = {"type": "command", "command": cmd}
-        plan.say("add", "statusLine", "passes Claude's usage limits to the Agent usage page")
+    if cur and cur.get("command") == cmd:
+        if prev == cmd:
+            plan.manifest["status_line"] = cmd
+        else:
+            plan.say("same", "statusLine", "already there, not written by the kit; left as yours")
+        return
+    doc["statusLine"] = {"type": "command", "command": cmd}
+    plan.say("add", "statusLine", "passes Claude's usage limits to the Agent usage page")
     plan.manifest["status_line"] = cmd
 
 
@@ -1295,16 +1303,17 @@ def main(argv: list[str] | None = None) -> int:
             for step in plan.steps:
                 step()
         except (OSError, subprocess.CalledProcessError, InstallError) as e:
-            if not args.uninstall:
-                write_manifest(plan)  # record what was written, so a re-run can finish the job
             print(f"\ninstall.py: stopped: {e}\nThe steps before it were done; fix the cause and re-run.",
                   file=sys.stderr)
             return 1
-        if not args.uninstall:
-            write_manifest(plan)
-            if plan.mods and not args.no_check:
-                print("\nherdr-app check")
-                plan.attention += herdr_check(plan.mods, paths.herdr)
+        finally:
+            # record what was written even on Ctrl+C or a kill, not only a handled error, so a re-run can
+            # finish the job instead of leaving the kit's own files unrecorded (TASK-165)
+            if not args.uninstall:
+                write_manifest(plan)
+        if plan.mods and not args.no_check:
+            print("\nherdr-app check")
+            plan.attention += herdr_check(plan.mods, paths.herdr)
 
     print()
     if plan.attention:

@@ -110,6 +110,35 @@ class FreshInstall(unittest.TestCase):
         self.assertFalse((self.home / "vault").exists())
 
 
+class WriteManifestOnInterrupt(unittest.TestCase):
+    """TASK-165: the install record is written even when --apply is interrupted (Ctrl+C, a kill) partway through
+    the steps, not only after a handled error, so a re-run doesn't leave the kit's own files unrecorded."""
+
+    def test_keyboard_interrupt_mid_apply_still_writes_the_record(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        written = home / "written.txt"
+        state = home / ".agent-board"
+        paths = install.Paths(home=home, herdr=home / ".config/herdr-app", claude=home / ".claude",
+                              state=state, config=state / "config.json", manifest=state / "installed.json")
+        plan = install.Plan(cfg={}, paths=paths, apply=True, test_home=True, manifest={})
+        plan.considered.add(install.posix(written))
+        plan.new_files[install.posix(written)] = install.sha(b"x")
+
+        def write_then_raise():
+            written.write_bytes(b"x")
+            raise KeyboardInterrupt
+
+        plan.steps.append(write_then_raise)
+        out = io.StringIO()
+        with mock.patch.object(install, "build_plan", return_value=plan), redirect_stdout(out), redirect_stderr(out):
+            with self.assertRaises(KeyboardInterrupt):
+                install.main(["--home", str(home), "--no-check", "--apply"])
+        self.assertTrue(paths.manifest.is_file(), "installed.json must be written although the step raised")
+        record = json.loads(paths.manifest.read_text(encoding="utf-8"))
+        self.assertEqual(record["files"].get(install.posix(written)), install.sha(b"x"))
+
+
 class GetBacklog(unittest.TestCase):
     def test_wrong_checksum_writes_nothing(self):
         target = Path(tempfile.mkdtemp()) / "backlog" / "backlog.exe"
