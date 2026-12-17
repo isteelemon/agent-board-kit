@@ -24,6 +24,7 @@ import { byRole } from "./order.js";
 import { parseThemes } from "./themes.js";
 import { doneShown } from "./themefilter.js";
 import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
+import { compareIds } from "./stories.js";
 import { isIn, isHeld, isFree, opusTaken, waitsForOpus } from "./slots.js";
 import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, typable, atPrompt, MODEL_NOW_LABEL } from "./models.js";
 
@@ -259,9 +260,8 @@ export function sortTasks(list, key, doneLimit = DONE_SHOWN) { // doneLimit: how
   if (key === "done") return list.slice().sort((a, b) => time(b).localeCompare(time(a))).slice(0, doneLimit);
   if (key === "agent_review" || key === "owner_review") return list.slice().sort((a, b) => time(a).localeCompare(time(b))); // oldest first
   return list.slice().sort((a, b) => ((b.labels ?? []).includes("rework") - (a.labels ?? []).includes("rework"))
-    || (PRIO[a.priority] ?? 3) - (PRIO[b.priority] ?? 3) || (a.ordinal ?? 1e12) - (b.ordinal ?? 1e12) || num(a.id) - num(b.id));
+    || (PRIO[a.priority] ?? 3) - (PRIO[b.priority] ?? 3) || (a.ordinal ?? 1e12) - (b.ordinal ?? 1e12) || compareIds(a.id, b.id));
 }
-const num = (id) => Number(String(id).split("-").pop()) || 1e12;
 
 // ---- agents and roles ----------------------------------------------------------------------------------------
 

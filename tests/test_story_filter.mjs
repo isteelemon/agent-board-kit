@@ -1,7 +1,14 @@
 // Tests the story colour and the columns filter (herdr/mods/taskboard/stories.js) on a temporary board of test cards.
 // Run: node tests/test_story_filter.mjs
 import assert from "node:assert/strict";
-import { storyColor, STORY_PALETTE, filterTasks, toggleToken, cleanSelection, NO_STORY, waitingCount } from "../herdr/mods/taskboard/stories.js";
+import { storyColor, STORY_PALETTE, filterTasks, toggleToken, cleanSelection, NO_STORY, waitingCount, compareIds } from "../herdr/mods/taskboard/stories.js";
+
+// compareIds: numeric parts, not text (TASK-50 - a text/float compare reads TASK-13.10 as TASK-13.1)
+assert.deepEqual(["TASK-13.2", "TASK-13.10", "TASK-13.1", "TASK-14", "TASK-13"].sort(compareIds),
+  ["TASK-13", "TASK-13.1", "TASK-13.2", "TASK-13.10", "TASK-14"]);
+assert.equal(compareIds("TASK-13.10", "TASK-13.1") > 0, true);
+assert.equal(compareIds("TASK-13.1", "TASK-13.10") < 0, true);
+assert.equal(compareIds("TASK-9", "TASK-9"), 0);
 
 const tasks = [
   { id: "TASK-1", title: "ABC-1: first story", labels: ["jira"], status: "To Do" },
