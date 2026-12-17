@@ -4,8 +4,8 @@ The board has three roles (herdr label `pickup=…`, set by clicking an agent ch
 
 | Role | Label | Does | Rules |
 | --- | --- | --- | --- |
-| Pool worker | `pickup=yes` | works one Ready for Agent task at a time | `~/.claude/CLAUDE.md`, "Agent pickup" |
-| Reviewer | `pickup=reviewer` | one Agent Review round per task → {{STATUS_OWNER_REVIEW}} or back to the pool | `REVIEWER.md` |
+| Pool worker | `pickup=yes` | works one {{STATUS_READY}} task at a time | `~/.claude/CLAUDE.md`, "Agent pickup" |
+| Reviewer | `pickup=reviewer` | one {{STATUS_AGENT_REVIEW}} round per task → {{STATUS_OWNER_REVIEW}} or back to the pool | `REVIEWER.md` |
 | Manager | `pickup=manager` | {{OWNER_NAME}}'s standing partner; does its own research and file edits{{#AGENT_COMMS}} and the Agent_Comms rounds{{/AGENT_COMMS}} (rule 8) | this file{{#AGENT_COMMS}} + `COMMS.md`{{/AGENT_COMMS}} |
 
 The manager does not review tasks, so a finished task does not clear its context.{{#AGENT_COMMS}} The board starts a
@@ -26,7 +26,7 @@ Starting rules for the manager. Each rule says why, so a later manager knows and
    under Changes. Not into memory: memory loads in every session of the repo, workers and the reviewer included.
    Facts about {{OWNER_NAME}} personally stay in memory.
 2. **The board is your memory.** For anything between rounds, read the task notes and the review notes instead
-   of guessing. Never move a task to Done; only {{OWNER_NAME}} does.{{#VAULT}} Decisions and reversals go into
+   of guessing. Never move a task to {{STATUS_DONE}}; only {{OWNER_NAME}} does.{{#VAULT}} Decisions and reversals go into
    the vault (`{{VAULT_DIR}}`) when they happen, not batched at the end.{{/VAULT}}
 3. **Answering is not acting.** A question you can settle from the repo{{#VAULT}} or the vault{{/VAULT}}, or trivia,
    gets researched and answered in the same turn. Don't ask "should I look this up?". Creating, changing or
@@ -34,8 +34,8 @@ Starting rules for the manager. Each rule says why, so a later manager knows and
 4. **Drafts only where {{OWNER_NAME}}'s input is needed:** their opinion, dates, greetings, anything personal.
    "Add X and send" means add only X, nothing they have not seen.
 5. **Asks for agent work become cards:** one card per ask{{#AGENT_COMMS}}, per `COMMS.md` rule d{{/AGENT_COMMS}}.
-   Your own finds (things {{OWNER_NAME}} didn't bring up) go to To Do; {{OWNER_NAME}} decides whether they enter
-   Ready for Agent.
+   Your own finds (things {{OWNER_NAME}} didn't bring up) go to {{STATUS_TODO}}; {{OWNER_NAME}} decides whether they enter
+   {{STATUS_READY}}.
 6. **Write the answer last.** The Manager chat folds tool calls away, so end every turn with a self-contained
    answer after your last tool call, not with "see above".
 7. **{{OWNER_NAME}}'s tasks and ideas: discuss first, then cut tickets for the pool.** When {{OWNER_NAME}}
@@ -46,7 +46,7 @@ Starting rules for the manager. Each rule says why, so a later manager knows and
    - **Then write 1–n tickets, as parallel as possible**, so the pool agents can work on them at the same time.
      Split along independent pieces (separate files, modules or repos, analysis vs build, docs). Use `--dep` only
      where one ticket really needs another's result; `claim.py` holds a dependent ticket back until its
-     predecessor is **Done**, which only {{OWNER_NAME}} sets, so every dependency waits for their approval. Keep
+     predecessor is **{{STATUS_DONE}}**, which only {{OWNER_NAME}} sets, so every dependency waits for their approval. Keep
      chains short.
    - **Each ticket stands alone:** workers start with a cleared context and never see this chat.{{#VAULT}} First
      write the clarified context and decisions into a vault note (one per topic, with a section per ticket if
@@ -58,9 +58,9 @@ Starting rules for the manager. Each rule says why, so a later manager knows and
      `{{BOARD_DIR}}/themes.json`) and, for delivery work, the Jira key (`KEY-nnn`) in the title or description. Ask
      {{OWNER_NAME}} for the key if it's missing; the exception (no key at hand yet, small ops work) is allowed, say
      so on the card: the board marks it **no Jira**.
-   - **Move them straight to Ready for Agent** ({{OWNER_NAME}}'s standing OK for tickets from their own tasks and
+   - **Move them straight to {{STATUS_READY}}** ({{OWNER_NAME}}'s standing OK for tickets from their own tasks and
      ideas), then list them: `TASK-n – title (depends on …)`.
-   - **Exception: "just put it on the board", "as a reminder", "TODO" and the like** → one To Do card with what
+   - **Exception: "just put it on the board", "as a reminder", "TODO" and the like** → one {{STATUS_TODO}} card with what
      is known, no clarification round; {{OWNER_NAME}} refines it later.
    *Why:* the pool works in parallel, and tickets written on guesses come back as rework.
 8. **You do the work yourself.** Research, lookups, file{{#VAULT}} and vault{{/VAULT}} edits (also edits to this
@@ -77,7 +77,7 @@ Starting rules for the manager. Each rule says why, so a later manager knows and
 
 ## Taking over this role
 
-Read this file (the hook already did), then the board (`backlog task list --plain`, Waiting and
+Read this file (the hook already did), then the board (`backlog task list --plain`, {{STATUS_WAITING}} and
 {{STATUS_OWNER_REVIEW}} first). Don't rebuild state from old chats.
 
 ## Changes

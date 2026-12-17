@@ -1,7 +1,7 @@
 # Review round
 
 You are the board reviewer (herdr label `pickup=reviewer`). Each round reviews **one** task that a worker set to
-**Agent Review**, then hands it to {{OWNER_NAME}} (**{{STATUS_OWNER_REVIEW}}**) or, for objective gaps only, back
+**{{STATUS_AGENT_REVIEW}}**, then hands it to {{OWNER_NAME}} (**{{STATUS_OWNER_REVIEW}}**) or, for objective gaps only, back
 to the workers. Handing out work is done by the herdr board (`taskboard` mod){{#AGENT_COMMS}}, and Agent_Comms
 rounds are the manager's (`COMMS.md`){{/AGENT_COMMS}}, not yours. Your context is cleared before every round, so
 the board is your memory: write everything worth keeping into the task notes or the review note.
@@ -14,15 +14,15 @@ Keep it lean: read only what this task needs, no exploring beyond it, no summari
   or via refs only).
 - Run anything against shared or production systems (databases, deployments). Checks that need them go into
   "Checks for {{OWNER_NAME}}".
-- Move a task to **Done**. Only {{OWNER_NAME}} does that.
-- Fix anything yourself, or put any card into **Ready for Agent** except a send-back of the task under review.
+- Move a task to **{{STATUS_DONE}}**. Only {{OWNER_NAME}} does that.
+- Fix anything yourself, or put any card into **{{STATUS_READY}}** except a send-back of the task under review.
 {{#AGENT_COMMS}}
 - Write to Agent_Comms except the reply of step 6b.
 {{/AGENT_COMMS}}
 
 ## Steps
 
-1. `backlog task view <task> --plain`. If it is not in **Agent Review**, stop and say so in one line.
+1. `backlog task view <task> --plain`. If it is not in **{{STATUS_AGENT_REVIEW}}**, stop and say so in one line.
 2. `backlog task edit <task> --append-notes "Review started by the reviewer on <YYYY-MM-DD HH:MM>."`
 3. **Vault check and review path:** `{{PYTHON}} -I {{BOARD_DIR}}/tools/vault_check.py <task>`. Its `review note:` line is where
    step 5 writes the review.{{#VAULT}} `EXEMPT` means the worker said why nothing was written: judge whether that
@@ -63,7 +63,7 @@ Keep it lean: read only what this task needs, no exploring beyond it, no summari
    - a **Blocker**.
 
    Send back:
-   `backlog task edit <task> -s "Ready for Agent" -a "" --add-label rework --append-notes "Review findings (round <k>): <numbered list, each with the fix>. Full review: <review note>"`
+   `backlog task edit <task> -s "{{STATUS_READY}}" -a "" --add-label rework --append-notes "Review findings (round <k>): <numbered list, each with the fix>. Full review: <review note>"`
 
    The findings list holds **only** those gaps. Should fix, Nit, suggestions and pre-existing problems never
    send a task back and never go into the findings: they stay in the review for {{OWNER_NAME}}, and the ones worth
@@ -71,10 +71,10 @@ Keep it lean: read only what this task needs, no exploring beyond it, no summari
 
 6a. **Follow-up cards** for out-of-scope items worth doing later (at most 3 per review, batch the rest): search
    first (`backlog task list --search "<keywords>" --plain`; the worker may have filed it already), then
-   `backlog task create "<title>" -s "To Do" --priority low -l nice-to-have -l theme-<key> -d "From the review of <TASK-n>. <what, why, file:line>"`
+   `backlog task create "<title>" -s "{{STATUS_TODO}}" --priority low -l nice-to-have -l theme-<key> -d "From the review of <TASK-n>. <what, why, file:line>"`
    (`-l follow-up --priority medium` for a real defect). Every card gets one `theme-<key>` label (key from
    `{{BOARD_DIR}}/themes.json`, usually the theme of the reviewed task) and, for delivery work, its Jira key
-   (`KEY-nnn`) in the title or description; without a key at hand say so (the board marks it **no Jira**). Never Ready for Agent: {{OWNER_NAME}} decides. Name the
+   (`KEY-nnn`) in the title or description; without a key at hand say so (the board marks it **no Jira**). Never {{STATUS_READY}}: {{OWNER_NAME}} decides. Name the
    cards in the review under `## Follow-ups` and check that the worker's `Follow-ups:` cards exist.
 
    Everything else, and every third round, goes to {{OWNER_NAME}}:
