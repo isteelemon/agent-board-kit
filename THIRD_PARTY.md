@@ -14,5 +14,8 @@ rendered instead of as source. It is marked "agent board kit".
 above again, write the new commit into `NOTICE` and this file, and run `herdr-app check` on both. Don't add the upstream mod
 `editor-links`: herdr writes it into `board.json`, which the installer would then skip as changed.
 
+`herdr/mods/board-tabs` is the kit's own code, but its look and structure follow herdr's built-in mod `terminals-bar`, and it
+shows that mod's icons from the user's herdr folder (they are not copied into the kit).
+
 The programs the kit works with (herdr, Backlog.md, Claude Code, Obsidian, Node.js, Python, Git) are not part of it. Each has
 its own licence; check that you may use them for your work.

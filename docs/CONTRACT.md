@@ -25,6 +25,7 @@ herdr/
   layouts/board.json
   mods/taskboard/         own mod: board view (columns and Stories) and strip
   mods/transcript/        own mod: the answers view (follows the agent in the open tab)
+  mods/board-tabs/        own mod: the top bar, tabs coloured by board role
   mods/agent-usage/       by others (THIRD_PARTY.md): usage page
   mods/file-editor/       by others (THIRD_PARTY.md): review notes inside herdr
   keys.add.json           only the shortcuts the kit adds (section 7)
@@ -237,8 +238,9 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
 
 - The kit follows herdr's sharing format: `layouts/<name>.json` + `mods/<name>/` + `RECIPE.md`
   (`~/.config/herdr-app/AGENTS.md`, section "Layouts and mods other people made").
-- Layout `board` (TASK-113, 2026-12-11), top to bottom: herdr's own `terminals-bar` (spaces, tabs, window
-  buttons; draggable), the taskboard strip, then the taskboard board part over the stack `lower`, which shows
+- Layout `board` (TASK-113, 2026-12-11), top to bottom: `board-tabs` (spaces, tabs, window
+  buttons; draggable; made after herdr's own `terminals-bar`, whose icons it uses, because that one has no tab
+  colours; tabs take the colour of the agent's role, `roles.js`, test `tests/tabcolour.test.mjs`), the taskboard strip, then the taskboard board part over the stack `lower`, which shows
   one of two blocks: the answers view (default) or the agents' terminals (block `work`: the active tab, pane
   headers by herdr's own `pane` mod). The strip's **Answers / Terminal** tabs switch it (`layout.select`,
   shared `taskboard.lower`, 2026-12-11). On a tab with mod panes and no terminal (a usage page, review notes) the
@@ -249,8 +251,8 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   (`transcript`, block `answers`, no props: it follows the agent of the open tab via `focused()`, placeholder
   when the tab has no agent; per turn only the prompt and the agent's last text message, no thinking, tool
   calls or in-between text; message box, Stop and permission buttons act on the followed agent; props
-  `{ follow: "<pickup role>" }` would pin it to a role instead). Kit mods used: `taskboard`, `transcript`;
-  the other two are herdr's built-ins. The board block is always shown; there is no office.
+  `{ follow: "<pickup role>" }` would pin it to a role instead). Kit mods used: `board-tabs`, `taskboard`,
+  `transcript`; `pane` is herdr's built-in. The board block is always shown; there is no office.
 - Mods by other people (`agent-usage`, `file-editor`) get no `local.json` (`VENDORED_MODS` in install.py); change them only
   as `THIRD_PARTY.md` says.
 - `keys.add.json` holds only the added shortcuts, in herdr's `keys.json` shape: the editor's own sections

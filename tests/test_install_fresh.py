@@ -61,7 +61,7 @@ class FreshInstall(unittest.TestCase):
         self.assertIn("{{title}}", (vault / "Templates/Decision.md").read_text(encoding="utf-8"))
         self.assertIn("[[ACME]]", (vault / "Home.md").read_text(encoding="utf-8"))
         mods = self.home / ".config/herdr-app/mods"
-        for m in ("taskboard", "transcript", "agent-usage", "file-editor"):
+        for m in ("board-tabs", "taskboard", "transcript", "agent-usage", "file-editor"):
             self.assertTrue((mods / m / "mod.json").is_file(), m)
         self.assertFalse((mods / "agent-usage/local.json").exists())
         self.assertTrue((mods / "file-editor/LICENSE").is_file())

@@ -6,7 +6,7 @@
       "id": "board-bar",
       "type": "block",
       "content": {
-        "mod": "terminals-bar"
+        "mod": "board-tabs"
       },
       "size": {
         "px": 38
