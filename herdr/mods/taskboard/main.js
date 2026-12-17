@@ -73,6 +73,7 @@ const MESSAGING = "taskboard.messaging"; // shared: {at} while the manager handl
 const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the strip named after their task (names.js)
 const TAB_NAMES = "taskboard.tabNames"; // shared: {tab: name} tabs the strip named "<address> · TASK-n|role" (names.js, TASK-123)
 const WAITING = "taskboard.waiting"; // shared: {task: {agent, since, nudged?}} Waiting tasks held by a non-manager agent (waiting.js)
+const HANDING_OUT = "taskboard.handingOut"; // shared: {agent: at} agents mid hand-out (claimed, restarting or being sent the prompt, TASK-68)
 const WAIT_LIMIT = "taskboard.waitLimit"; // shared: minutes a worker may hold a Waiting task before the nudge
 const FILTER = "taskboard.storyFilter"; // shared: [story card id | "none"] the columns show only these stories; [] = all
 const THEME_FILTER = "taskboard.themeFilter"; // shared: [theme key | "~unsorted"] the columns show only these themes; [] = all
@@ -183,9 +184,11 @@ export default class Taskboard extends View {
       cx.notify(); // agent statuses come from Herdr: redraw to follow them
     });
     if (this.part === "strip") {
-      // a reload forgets the rounds; the reviewer's and manager's rules make a resend harmless
+      // a reload forgets the rounds; the reviewer's and manager's rules make a resend harmless. A stale HANDING_OUT
+      // entry (herdr reloaded mid hand-out) would otherwise keep an agent out of every later hand-out for good.
       if (shared(REVIEWING)) setShared(REVIEWING, null);
       if (shared(MESSAGING)) setShared(MESSAGING, null);
+      if (shared(HANDING_OUT)) setShared(HANDING_OUT, null);
       cx.timer.every(AUTO_MS, (cx) => this.autoTick(cx));
       cx.timer.every(COMMS_MS, (cx) => this.peekComms(cx));
     }
@@ -350,8 +353,11 @@ export default class Taskboard extends View {
   // then sends it the prompt. A failed restart or send gives the task back and rests the worker for COOL_MS.
   // Which worker (release.js, TASK-83): for the next task the first one with a free task it may get (not one it
   // released); for a named task the first one that didn't release it, else the releaser.
+  // The strip's auto side and the board's own clicks run as two Taskboard instances with separate this.busy, so
+  // from the pick until this ends (success or failure) the agent is also marked in the shared key HANDING_OUT
+  // (TASK-68): available() in the other instance excludes it, so a hand-out mid-restart can't pick it twice.
   async handOut(cx, taskId) {
-    const free = available(agentList(this.cfg, this.tasks), this.cooling);
+    const free = available(agentList(this.cfg, this.tasks), this.cooling, shared(HANDING_OUT));
     if (!free.length) { this.say("No free worker in the pool. Click agents above the columns to add them.", true); cx.notify(); return false; }
     const named = taskId ? this.tasks.find((t) => t.id === taskId) : null;
     const pick = taskId ? agentsFor(free, named)[0] : agentWithWork(free, this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)));
@@ -360,6 +366,7 @@ export default class Taskboard extends View {
     const labels = pick.labels;
     this.busy[agent] = true;
     if (taskId) this.busy[taskId] = true;
+    setShared(HANDING_OUT, { ...shared(HANDING_OUT), [agent]: Date.now() });
     cx.notify();
     let ok = false;
     try {
@@ -386,6 +393,9 @@ export default class Taskboard extends View {
     }
     delete this.busy[agent];
     if (taskId) delete this.busy[taskId];
+    const left = { ...shared(HANDING_OUT) };
+    delete left[agent];
+    setShared(HANDING_OUT, left);
     this.refresh(cx);
     cx.notify();
     return ok;
@@ -401,7 +411,7 @@ export default class Taskboard extends View {
         await this.startRounds(cx);
         await this.nudgeWaiting(cx);
         // only when a free worker may get a free task: a task its releaser can't get waits for another worker
-        if (agentWithWork(available(agentList(this.cfg, this.tasks), this.cooling), this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)))) await this.handOut(cx);
+        if (agentWithWork(available(agentList(this.cfg, this.tasks), this.cooling, shared(HANDING_OUT)), this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)))) await this.handOut(cx);
       } catch (e) {
         this.say(`manager: ${e.message ?? e}`, true);
       } finally {
@@ -701,7 +711,7 @@ export default class Taskboard extends View {
     const auto = Boolean(shared(AUTO));
     const list = ok ? agentList(this.cfg, this.tasks) : [];
     const pool = list.filter((a) => a.role === "pool");
-    const freeN = available(pool, this.cooling).length;
+    const freeN = available(pool, this.cooling, shared(HANDING_OUT)).length;
     const m = manager(list);
     const rv = reviewer(list);
     const reviewing = shared(REVIEWING);
@@ -936,7 +946,7 @@ export default class Taskboard extends View {
     const ok = this.ok;
     const agents = ok ? agentList(this.cfg, this.tasks) : [];
     const freeTasks = ok ? this.tasks.filter((t) => isFree(this.cfg, t, this.tasks)) : [];
-    const freeAgents = available(agents, this.cooling);
+    const freeAgents = available(agents, this.cooling, shared(HANDING_OUT));
     const reviewing = shared(REVIEWING);
     const groups = ok ? storyGroups(this.tasks) : new Map();
     // theme filter first (themefilter.js), then the story filter; the story chips only count while their row shows

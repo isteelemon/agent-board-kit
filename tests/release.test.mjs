@@ -1,7 +1,7 @@
 // Tests who may get a released task on the board (herdr/mods/taskboard/release.js, TASK-83).
 // Run: node tests/release.test.mjs   (no Node on PATH: ELECTRON_RUN_AS_NODE=1 "<VS Code>/Code.exe" tests/release.test.mjs)
 import assert from "node:assert/strict";
-import { releasedBy, mayGet, agentsFor, agentWithWork, clearMarks } from "../herdr/mods/taskboard/release.js";
+import { releasedBy, mayGet, agentsFor, agentWithWork, clearMarks, isRestarting } from "../herdr/mods/taskboard/release.js";
 
 const t1 = { id: "TASK-1", labels: ["follow-up", "released-t2j"] };
 const t2 = { id: "TASK-2", labels: ["released-T2J", "released-t5"] };
@@ -36,5 +36,13 @@ assert.deepEqual(ids(agentsFor([w("t2j"), w("t7")], undefined)), ["t2j", "t7"]);
 assert.deepEqual(clearMarks(t1), ["--remove-label", "released-t2j"]);
 assert.deepEqual(clearMarks(t2), ["--remove-label", "released-T2J,released-t5"]);
 assert.deepEqual(clearMarks(t3), []);
+
+// TASK-68: an agent marked in the shared taskboard.handingOut record is excluded from a hand-out run by the
+// other Taskboard instance (strip vs. board), while its restart or send is still in flight
+assert.equal(isRestarting("t2j", { t2j: 123 }), true);
+assert.equal(isRestarting("t2j", { t5: 123 }), false);
+assert.equal(isRestarting("t2j", {}), false);
+assert.equal(isRestarting("t2j", null), false);
+assert.equal(isRestarting("t2j", undefined), false);
 
 console.log("ok");

@@ -331,6 +331,13 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
     auto hand-out and "Hand out next" only ask a free worker that has a free task it may get
     (`taskboard/release.js`); "Hand out" on one card prefers a worker that didn't release it, else the releaser.
     The owner's "→ Ready" and "Send back" clear the marks.
+  - **Not picked twice during its own restart (TASK-68):** the strip's auto hand-out and a manual "Hand out" are
+    two `Taskboard` instances with their own `this.busy`; without more, a click on one side while the other
+    restarts a worker's Claude (seconds, the worker still reports idle) could pick that same agent again. From
+    the pick until the hand-out ends, success or failure, the agent's address is marked in the shared key
+    `taskboard.handingOut` = `{address: at}`; `available()` (`taskboard/release.js` `isRestarting`) excludes a
+    marked agent in both instances. The strip clears a leftover entry on load, as for `taskboard.reviewing` and
+    `taskboard.messaging`.
 
 ## 8. Removed parts (TASK-113, 2026-12-11)
 

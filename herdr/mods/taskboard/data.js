@@ -24,6 +24,7 @@ import { byRole } from "./order.js";
 import { parseThemes } from "./themes.js";
 import { doneShown } from "./themefilter.js";
 import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
+import { isRestarting } from "./release.js";
 import { compareIds } from "./stories.js";
 import { isIn, isHeld, isFree, opusTaken, waitsForOpus } from "./slots.js";
 import { agentModel, agentEffort, agentModelNow, claimRun, startLine, typedKeys, typable, atPrompt, MODEL_NOW_LABEL } from "./models.js";
@@ -298,9 +299,10 @@ export const managerFree = (list) => { const m = manager(list); return m && rest
 export const reviewer = (list) => list.find((a) => a.role === "reviewer") ?? null;
 export const reviewerFree = (list) => { const r = reviewer(list); return r && resting(r) ? r : null; };
 
-// free workers: in the pool, finished their turn, holding no board task
-export const available = (list, cooling) =>
-  list.filter((a) => a.role === "pool" && resting(a) && !a.holds && !(cooling[a.address] > Date.now()));
+// free workers: in the pool, finished their turn, holding no board task, not mid hand-out (restarting: shared
+// taskboard.handingOut, TASK-68) in the other taskboard part
+export const available = (list, cooling, restarting) =>
+  list.filter((a) => a.role === "pool" && resting(a) && !a.holds && !(cooling[a.address] > Date.now()) && !isRestarting(a.address, restarting));
 
 // role "yes" | "reviewer" | "manager" | "" on an agent; a reviewer or manager first leaves the previous holder (previousHolders)
 export async function assignRole(address, role, list) {

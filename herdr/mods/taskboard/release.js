@@ -33,3 +33,10 @@ export function clearMarks(t) {
   const marks = (t?.labels ?? []).filter(isMark).map(String);
   return marks.length ? ["--remove-label", marks.join(",")] : [];
 }
+
+// TASK-68: from the moment an agent is chosen for a hand-out until its restart (or send) ends, success or failure,
+// it is marked in the shared key taskboard.handingOut ({address: at}, main.js handOut). The strip's auto hand-out
+// and the board's "Hand out" run as two Taskboard instances with their own this.busy/this.cooling, so without this
+// a click on one side during the other's restart (data.js restartClaude, up to tens of seconds) could pick the same
+// agent a second time. data.js available() calls this to exclude a marked agent.
+export const isRestarting = (address, restarting) => !!(restarting && restarting[address]);
