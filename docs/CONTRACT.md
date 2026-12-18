@@ -170,6 +170,16 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   without a pane (`hc run --bg --name board-web-view`), never with `--non-interactive` (that silently takes
   another port). The web view is for description and AC only; status moves and assignees stay with the
   taskboard and `claim.py`.
+- **Review outcome on YOUR REVIEW cards** (`review.js`, test `tests/review.test.mjs`): every card there (not
+  `agent-comms`) shows, without a click, a coloured outcome, the reviewer's one-line summary and its AC with their
+  state. Read from what the reviewer already writes (`manager/REVIEWER.md` step 6): the last
+  `Verdict: <verdict>. <line>` in the card's notes (else the note's frontmatter `verdict:`), the card's AC
+  (`backlog task view <id> --json`, read again only when `updatedAt` changes) and the review note's sections
+  `Checks for you` and `Decisions for you` (read on every refresh). Levels: **green** "ready to accept" = `Approve`, all AC
+  ticked (or none), no checks for the owner; **orange** "your call" = `Approve with suggestions`, AC open, or checks for
+  the owner; **red** "missing" = any verdict that is no approval; **grey** "no review" = no verdict. The decision count is
+  shown but does not change the colour (nearly every review asks about the merge). A template change to the reviewer's
+  verdict line or those section titles must keep `review.js` in step.
 - **Agent and tab names** (`names.js`, run by the strip after every board read, also with Manager off): an agent's
   pane is named `TASK-n <title>` while it holds a task (TASK-19, shared key `taskboard.names`). Its tab is named
   `<address> · TASK-n` while it holds a task, else `<address> · <role>` (pool, reviewer, manager) (TASK-123,
