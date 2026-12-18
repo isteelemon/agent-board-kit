@@ -18,7 +18,7 @@
 // see docs/CONTRACT.md). Without it, or without a required key, the board shows "not configured". Status names
 // come from `statuses` and are only ever used through their keys (refine, todo, ready, in_progress, agent_review,
 // owner_review, waiting, done).
-import { exec, hc, run, readTextFile, appHome, home, terminals, agents } from "herdr";
+import { exec, hc, run, readTextFile, writeTextFile, appHome, home, terminals, agents } from "herdr";
 import { APPS, CLAUDE, formProblem, tabArgs, labelPlan, appeared, previousHolders } from "./newagent.js";
 import { byRole } from "./order.js";
 import { parseThemes } from "./themes.js";
@@ -161,6 +161,18 @@ export async function readReviewNote(cfg, id) {
   const path = reviewNote(cfg, id);
   if (!path) return null;
   try { return await readTextFile(path); } catch { return null; } // over 1 MiB or unreadable: no facts
+}
+
+// rewrites the review note with change(text) (review.js withFeedback). The write only lands on the text it read, so
+// an edit made meanwhile (Obsidian, the reviewer) is never lost: it reads again, at most three times.
+export async function changeReviewNote(cfg, id, change) {
+  const path = reviewNote(cfg, id);
+  if (!path) throw new Error("no vault configured");
+  for (let i = 1; ; i++) {
+    const old = await readTextFile(path);
+    if (old == null) throw new Error(`no review note ${id} review.md`);
+    try { await writeTextFile(path, change(old), old); return; } catch (e) { if (i >= 3) throw e; }
+  }
 }
 
 const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;

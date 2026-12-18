@@ -26,7 +26,7 @@ export function lastVerdict(notes) {
 // a Markdown section's body ("## Checks for you" up to the next heading of that level or higher); null when absent
 function section(text, title) {
   const lines = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
-  const start = lines.findIndex((l) => new RegExp(`^#{2,6}\\s+${title}\\s*$`, "i").test(l));
+  const start = lines.findIndex((l) => new RegExp(`^#{2,6}\\s+${title}(?:\\s*\\([^)]*\\))?\\s*:?\\s*$`, "i").test(l)); // "Checks for you (Int)" too
   if (start < 0) return null;
   const depth = /^#+/.exec(lines[start])[0].length;
   const body = [];
@@ -73,6 +73,71 @@ export function outcome({ verdict, ac = [], checks = false }) {
     level = why.length ? "decide" : "ok";
   }
   return { level, text: LEVEL_TEXT[level], why };
+}
+
+// ---- the owner's feedback box (Send back on a YOUR REVIEW card) -------------------------------------------------
+// The box is prefilled with what the review asks of the owner, one line each: "D1 <decision> → ", "F1 <should fix> → ",
+// "S1 <suggestion> → ". The owner answers after the arrow and may add free text. Lines left unanswered are dropped,
+// and the rest is appended to the review note as "## <owner> feedback (<time>, <action>)": the worker of a rework
+// round reads it there (the card only points to it, it carries no business context).
+
+export const ARROW = "→";
+const ITEM_SECTIONS = [["D", "Decisions for you"], ["F", "Should fix"], ["S", "Suggestions"]];
+const NONE = /^(none|nothing|-|n\/a)\.?$/i;
+
+// a list item's first line, cut to its gist: a leading **bold** phrase, else the first sentence (a question keeps "?")
+export function gist(line, max = 90) {
+  let s = clean(String(line ?? "").replace(/^\s*(?:[-*]|\d+[.)])\s+/, ""));
+  const bold = /^\*\*(.+?)\*\*/.exec(s);
+  if (bold) s = bold[1].replace(/[.:]\s*$/, "");
+  else {
+    s = s.replace(/\*\*/g, "");
+    const end = /[.?!](?=\s|$)/.exec(s);
+    if (end) s = s.slice(0, end.index + (end[0] === "?" ? 1 : 0));
+  }
+  s = s.trim();
+  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+}
+
+// the review note -> [{ key: "D1", text }]: decisions, should-fix items and suggestions, in that order
+export function feedbackItems(noteText) {
+  const items = [];
+  for (const [k, title] of ITEM_SECTIONS) {
+    const body = section(noteText, title);
+    if (!body || NONE.test(body.trim())) continue;
+    let n = 0;
+    for (const l of body.split("\n")) {
+      if (!/^(?:[-*]|\d+[.)])\s+/.test(l)) continue; // list items only, at the section's own level
+      const text = gist(l);
+      if (text && !NONE.test(text)) items.push({ key: `${k}${++n}`, text });
+    }
+  }
+  return items;
+}
+
+const itemLine = (it) => `${it.key} ${it.text} ${ARROW} `;
+// the box's starting text
+export const feedbackTemplate = (items) => (items.length ? `${items.map(itemLine).join("\n")}\n` : "");
+
+// what the owner wrote: unanswered item lines dropped, the rest trimmed; "" when nothing is left
+export function feedbackBody(text, items = []) {
+  const keys = new Set(items.map((it) => it.key));
+  return String(text ?? "").replace(/\r\n/g, "\n").split("\n")
+    .filter((l) => {
+      const m = /^(\w+)\s.*→\s*$/.exec(l);
+      return !(m && keys.has(m[1]));
+    })
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export const feedbackTitle = (owner, at, action) => `${owner} feedback (${at}, ${action})`;
+
+// the note with the owner's feedback appended as its last section (keeps the note's line endings)
+export function withFeedback(noteText, { owner, at, action, body }) {
+  const text = String(noteText ?? "");
+  const nl = text.includes("\r\n") ? "\r\n" : "\n";
+  const lead = text === "" || text.endsWith(nl) ? "" : nl;
+  return `${text}${lead}${nl}## ${feedbackTitle(owner, at, action)}${nl}${body.split("\n").join(nl)}${nl}`;
 }
 
 // everything a YOUR REVIEW card shows, from the card (`backlog task view --json`) and its note text (null = none)

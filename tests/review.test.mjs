@@ -1,7 +1,7 @@
 // Tests the review outcome on YOUR REVIEW cards (herdr/mods/taskboard/review.js).
 // Run: node tests/review.test.mjs
 import assert from "node:assert/strict";
-import { lastVerdict, noteFacts, outcome, reviewInfo } from "../herdr/mods/taskboard/review.js";
+import { lastVerdict, noteFacts, outcome, reviewInfo, gist, feedbackItems, feedbackTemplate, feedbackBody, feedbackTitle, withFeedback } from "../herdr/mods/taskboard/review.js";
 
 // the card's notes: the last round's verdict wins, the line after it is the main issue
 {
@@ -53,6 +53,45 @@ import { lastVerdict, noteFacts, outcome, reviewInfo } from "../herdr/mods/taskb
   // no verdict on the card: the note's frontmatter counts
   assert.equal(reviewInfo({ implementationNotes: "" }, "---\nverdict: Approve\n---\n").level, "ok");
   assert.equal(reviewInfo({}, null).level, "none");
+}
+
+// a "Checks for you (Int)" heading still counts
+assert.equal(noteFacts("## Checks for you (Int)\nRun query 1.\n").checks, true);
+
+// the feedback box: an item's gist
+assert.equal(gist("1. **Concrete paths.** The skill uses a placeholder."), "Concrete paths");
+assert.equal(gist("- Merge the branch? It is ready."), "Merge the branch?");
+assert.equal(gist("- Keep it as is. Reason follows."), "Keep it as is");
+assert.equal(gist(`- ${"x".repeat(120)}`, 20).length, 20);
+
+// the feedback box: items from the note, decisions first, "None." sections skipped, nested lines ignored
+{
+  const note = "---\nverdict: Approve with suggestions\n---\n## Issues\n### Blocker\nNone.\n### Should fix\nNone.\n" +
+    "### Suggestions\n1. **Rename the helper.** It reads better.\n   - detail, not an item\n2. Add a test.\n\n" +
+    "## Decisions for you\n- Merge the branch?\n- Keep the old flag?\n\n## Vault\n- PASS\n";
+  const items = feedbackItems(note);
+  assert.deepEqual(items, [
+    { key: "D1", text: "Merge the branch?" }, { key: "D2", text: "Keep the old flag?" },
+    { key: "S1", text: "Rename the helper" }, { key: "S2", text: "Add a test" },
+  ]);
+  const tpl = feedbackTemplate(items);
+  assert.equal(tpl, "D1 Merge the branch? → \nD2 Keep the old flag? → \nS1 Rename the helper → \nS2 Add a test → \n");
+  assert.equal(feedbackBody(tpl, items), ""); // nothing answered
+  const answered = tpl.replace("D1 Merge the branch? → ", "D1 Merge the branch? → yes").replace("S2 Add a test → ", "S2 Add a test → do it") + "\nAlso fix the typo.";
+  assert.equal(feedbackBody(answered, items), "D1 Merge the branch? → yes\nS2 Add a test → do it\n\nAlso fix the typo.");
+  assert.deepEqual(feedbackItems(null), []);
+  assert.deepEqual(feedbackItems("## Decisions for you\nNone.\n"), []);
+  assert.equal(feedbackTemplate([]), "");
+}
+
+// the feedback lands as the note's last section, with the note's own line endings
+{
+  const at = "2026-01-02 10:00";
+  assert.equal(feedbackTitle("Alex", at, "sent back"), "Alex feedback (2026-01-02 10:00, sent back)");
+  assert.equal(withFeedback("# R\n## Vault\nPASS", { owner: "Alex", at, action: "sent back", body: "D1 → yes\nmore" }),
+    "# R\n## Vault\nPASS\n\n## Alex feedback (2026-01-02 10:00, sent back)\nD1 → yes\nmore\n");
+  assert.equal(withFeedback("# R\r\n", { owner: "Alex", at, action: "accepted", body: "a\nb" }),
+    "# R\r\n\r\n## Alex feedback (2026-01-02 10:00, accepted)\r\na\r\nb\r\n");
 }
 
 console.log("review ok");
