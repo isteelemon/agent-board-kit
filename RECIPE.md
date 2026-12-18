@@ -15,7 +15,8 @@ the brief for a Claude agent that installs the kit; the binding rules for the ki
 ## Prerequisites
 
 **OpenCode users: read the temporary b.chat model warning in README.md before installing or enabling pool pickup.**
-The board's OpenCode launcher uses `opencode --model bchat/gpt-6.1-sol`; your own provider connection is required.
+The board's OpenCode launcher starts plain `opencode` (2.5.1 has no `--model` for its interactive mode): set
+`bchat/gpt-6.1-sol` as `model` in your OpenCode config; your own provider connection is required.
 Sonnet caching failed in OpenCode 2.5.1 through b.chat, and the `cacheFormat: "anthropic"` workaround removed system
 instructions in tests. Do not enable it. Verify caching **and** instruction delivery; the installer prints this
 warning on checks, dry runs and installs, but does not change existing sessions, provider config or credentials.

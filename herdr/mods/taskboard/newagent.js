@@ -3,7 +3,8 @@
 // folder: the same shell-with-Claude shape the hand-out restart expects (data.js restartClaude), so the new agent can
 // later be restarted on another model like any other. Roles, model and effort are terminal labels, as on the chips.
 // The form's supplier picks another agent app instead (APPS): that one starts as `powershell -NoExit -Command <app>` on
-// an explicit GPT Sol model for OpenCode (temporary b.chat caching workaround), so it gets only its role labels.
+// the model set in its own config (OpenCode 2.5.1's interactive mode has no --model flag; the form names the model to
+// set there, a temporary b.chat caching workaround), so it gets only its role labels.
 import { MODELS, EFFORTS, DEFAULT_MODEL, fixedModel, MODEL_LABEL, EFFORT_LABEL, MODEL_NOW_LABEL, startLine } from "./models.js";
 
 export const ROLE_LABEL = "pickup"; // same label as data.js ROLE_LABEL (kept here so this file stays import-free of Herdr)
@@ -13,7 +14,7 @@ export const EFFORT_CHOICES = ["default", ...EFFORTS]; // "default" = no --effor
 // the suppliers: [status.app as herdr reports it, name on the form, command]. Claude is always offered, the others only
 // when their command is found (data.js installedApps).
 export const CLAUDE = "claude-code";
-export const OPENCODE_MODEL = "bchat/gpt-6.1-sol";
+export const OPENCODE_MODEL = "bchat/gpt-6.1-sol"; // shown on the form as the model to set in the OpenCode config, not passed
 export const APPS = [[CLAUDE, "Claude", "claude"], ["opencode", "OpenCode", "opencode"]];
 export const appName = (app) => APPS.find(([v]) => v === app)?.[1] ?? String(app);
 export const ownModel = (form) => (form.app ?? CLAUDE) !== CLAUDE; // runs on the model set in the app itself
@@ -67,7 +68,7 @@ export function formProblem(form) {
 
 // the arguments of herdr's tab.new for the form
 export function tabArgs(form) {
-  const line = ownModel(form) ? `${APPS.find(([v]) => v === form.app)[2]} --model ${OPENCODE_MODEL}` : startLine({ model: effectiveModel(form), effort: form.effort });
+  const line = ownModel(form) ? APPS.find(([v]) => v === form.app)[2] : startLine({ model: effectiveModel(form), effort: form.effort });
   return { folder: cleanFolder(form.folder), focus: true, argv: ["powershell", "-NoExit", "-Command", line] };
 }
 
@@ -87,7 +88,7 @@ export function labelPlan(form) {
 // the form as a short text for the board's note, e.g. "Pool, opus · high" or "Pool, OpenCode, own model"
 export function formTag(form) {
   const role = ROLES.find(([v]) => v === form.role)?.[1];
-  if (ownModel(form)) return `${role}, ${appName(form.app)}, ${OPENCODE_MODEL}`;
+  if (ownModel(form)) return `${role}, ${appName(form.app)}, own model`;
   return `${role}, ${effectiveModel(form)}${form.effort !== "default" ? ` · ${form.effort}` : ""}`;
 }
 
