@@ -114,7 +114,8 @@ RECIPE.md."* It asks before it writes anything.
 4. **Hand it out.** Switch **Manager: on** (top right) and the board gives ready tasks to free pool agents, or click
    *Hand out next*.
 5. **Review.** The reviewer checks the work, then the card waits in your review column. *Open review* shows its note. Click
-   *Done*, or *Send back* with what is missing.
+   *Done*, or *Send back*: a box opens on the card with the review's decisions and suggestions to answer; your text
+   goes into the review note for the worker.
 
 | Key | What it does |
 | --- | --- |

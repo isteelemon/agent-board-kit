@@ -17,7 +17,8 @@
 //   "board"  the agents (+ Agent opens a form: folder, supplier, role, model, effort, count; it starts Claude or another installed agent app (on its own model) in new tabs, one at a time, TASK-124; a click on a chip opens a menu: role, model, effort, TASK-125; on a worker's or the reviewer's chip the
 //            model and effort tags show its default, models.js) and eight columns, To Be Refined .. Done. Cards
 //            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: the review outcome by colour with the AC, review.js; Open review (only with a vault: in the
-//            mod file-editor when it is installed, notes.js, else Obsidian), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
+//            mod file-editor when it is installed, notes.js, else Obsidian), Done, Send back (with a review note it opens
+//            the feedback box: the review's decisions and suggestions to answer, written into the note, review.js). A card that belongs to a Jira story carries a chip with the story key and a
 //            left stripe in the story colour; a chip row above the columns filters them by story (taskboard.storyFilter).
 //            With the strip's Stories tab or ctrl-shift-j (shared taskboard.view = "stories") the same part shows the Stories
 //            view instead: one folder per story card (label jira) with its progress, plus "No story"; a click
@@ -30,7 +31,7 @@
 import { View, div } from "gpui-kit";
 import CardView from "./card.js";
 import { hasEditor, openInEditor } from "./notes.js";
-import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Popover, TextareaState, Textarea } from "gpui-base";
 import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking, openOverlay, focused, layout } from "herdr";
 import { isPageTab, isTallTab, findNode, tabCommands } from "./pagetab.js";
 import { planNames, planTabNames } from "./names.js";
@@ -42,13 +43,13 @@ import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleT
 import { reviewerRun, managerRun, REVIEWER_MODEL, fixedModel, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { APPS, CLAUDE, OPENCODE_MODEL, appName, ownModel, roleAllowed, withApp, formTag, ROLES, EFFORT_CHOICES, AGENT_COUNTS, folderChoices, newForm, formProblem, effectiveModel, effectiveCount, single, cleanFolder } from "./newagent.js";
 import { MODELS } from "./models.js";
-import { reviewInfo } from "./review.js";
+import { reviewInfo, feedbackItems, feedbackTemplate, feedbackBody, feedbackTitle, withFeedback, ARROW } from "./review.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, assignRole,
   sendFresh, sendRun, restartBlock, send, nudgePrompt, MOD, launchAgent, installedApps, setLabel, stamp, commsPrompt, commsPeek, configFrom,
-  readCard, readReviewNote,
+  readCard, readReviewNote, changeReviewNote,
 } from "./data.js";
 
 const C = {
@@ -126,7 +127,7 @@ const SAMPLE_REVIEWS = {
   "TASK-6": [{ implementationNotes: "Review: [[TASK-6 review]]. Verdict: Approve. No issues.", acceptanceCriteria: [{ index: 1, text: "Sample criterion", checked: true }] },
     "---\nverdict: Approve\n---\n## Decisions for you\n- Merge the branch?\n"],
   "TASK-12": [{ implementationNotes: "Review: [[TASK-12 review]]. Verdict: Approve with suggestions. One nit.", acceptanceCriteria: [{ index: 1, text: "Done part", checked: true }, { index: 2, text: "Open part", checked: false }] },
-    "---\nverdict: Approve with suggestions\n---\n## Checks for you\nRun check 1.\n"],
+    "---\nverdict: Approve with suggestions\n---\n## Issues\n### Suggestions\n1. **Rename the helper.** It reads better.\n\n## Decisions for you\n- Merge the branch?\n\n## Checks for you\nRun check 1.\n"],
   "TASK-13": [{ implementationNotes: "Review: [[TASK-13 review]]. Verdict: Wait for author. Tests fail." }, null],
 };
 // a cx.timer wait, for the steps of an agent's restart (data.js restartClaude)
@@ -164,6 +165,7 @@ export default class Taskboard extends View {
     this.expanded = new Set(); // board: ids of the cards opened to show all their facts
     this.cards = new Map(); // board: YOUR REVIEW card id -> {updated, task} (full card, read again when it changes)
     this.reviews = new Map(); // board: YOUR REVIEW card id -> review.js reviewInfo
+    this.feedback = new Map(); // board: YOUR REVIEW card id -> its open feedback box {state, items} (review.js)
     this.doneOpen = false; // board: the Done column lists every card, not only the newest few
     this.form = null; // board: the open "+ Agent" form {folder, app, role, model, effort, count} (newagent.js), or null
     this.apps = [CLAUDE]; // board: the form's suppliers found on this machine (data.js installedApps)
@@ -182,6 +184,13 @@ export default class Taskboard extends View {
       this.cfg = configFrom(SAMPLE_CFG);
       this.tasks = SAMPLE_TASKS;
       for (const [id, [task, note]] of Object.entries(SAMPLE_REVIEWS)) this.reviews.set(id, reviewInfo(task, note));
+      if (this.part === "board") { // one open feedback box, so the check draws it too
+        const items = feedbackItems(SAMPLE_REVIEWS["TASK-12"][1]);
+        const state = TextareaState.new({ value: feedbackTemplate(items) });
+        state.set_auto_grow(3, 14);
+        this.feedback.set("TASK-12", { state, items });
+        this.expanded.add("TASK-12");
+      }
       this.comms = ["sample.md"];
       this.apps = APPS.map(([v]) => v);
       return;
@@ -638,6 +647,7 @@ export default class Taskboard extends View {
       } catch { /* keep the last one */ }
     }
     for (const m of [this.cards, this.reviews]) for (const id of [...m.keys()]) if (!ids.has(id)) m.delete(id);
+    for (const id of [...this.feedback.keys()]) if (!ids.has(id)) this.closeFeedback(id); // moved elsewhere (web view, CLI)
   }
 
   // a YOUR REVIEW card's outcome: level chip with its reasons, the reviewer's one-line summary, the AC with their state
@@ -654,6 +664,78 @@ export default class Taskboard extends View {
       .children(rv.ac.map((c) => h_flex().w_full().gap(5).items_start()
         .child(mono(11, c.checked ? C.working : C.accent, c.checked ? "☑" : "☐"))
         .child(div().flex_1().min_w(0).font_family(SANS).text_size(11).text_color(c.checked ? C.soft : C.text).child(`#${c.index} ${c.text}`))));
+  }
+
+  // Send back on a card with a review note: the feedback box, prefilled with what the review asks of the owner
+  openFeedback(cx, t) {
+    if (this.feedback.has(t.id)) { this.feedback.get(t.id).state.focus(); return; }
+    const state = TextareaState.new({ placeholder: "What should change? Answer the items, or write freely." });
+    state.set_auto_grow(3, 14);
+    const f = { state, items: [] };
+    this.feedback.set(t.id, f);
+    this.expanded.add(t.id);
+    cx.spawn(async (cx) => {
+      const items = feedbackItems(await readReviewNote(this.cfg, t.id));
+      if (this.feedback.get(t.id) !== f) return; // closed meanwhile
+      f.items = items;
+      if (!state.value().trim()) state.set_value(feedbackTemplate(items));
+      state.focus();
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  closeFeedback(id) {
+    const f = this.feedback.get(id);
+    if (!f) return;
+    this.feedback.delete(id);
+    f.state.release();
+  }
+
+  // action "back": the owner's text into the review note, then the card back to Ready with the rework label;
+  // "done": the answers (if any) into the note, then Done. A note that can't be written moves nothing.
+  sendFeedback(cx, t, action) {
+    const f = this.feedback.get(t.id);
+    if (!f || this.busy[t.id]) return;
+    const body = feedbackBody(f.state.value(), f.items);
+    if (action === "back" && !body) { this.say(`${t.id}: write what should change first`, true); cx.notify(); return; }
+    const { owner, statuses: S } = this.cfg;
+    const at = stamp();
+    const title = feedbackTitle(owner, at, action === "back" ? "sent back" : "accepted");
+    this.busy[t.id] = true;
+    cx.spawn(async (cx) => {
+      try {
+        if (body) await changeReviewNote(this.cfg, t.id, (old) => withFeedback(old, { owner, at, action: action === "back" ? "sent back" : "accepted", body }));
+        if (action === "back") {
+          await moveTask(this.cfg, t.id, "ready", ["-a", "", "--add-label", "rework", ...clearMarks(t), "--append-notes",
+            `Review findings (${owner}, ${at}): sent back by ${owner}. Read the "${title}" section in [[${t.id} review]] and the latest notes here; ask with -s "${S.waiting}" if it is unclear.`]);
+        } else {
+          await moveTask(this.cfg, t.id, "done", ["--remove-label", "rework", "--append-notes",
+            `Approved by ${owner} on ${at}.${body ? ` Answers in the "${title}" section of [[${t.id} review]].` : ""}`]);
+        }
+        this.closeFeedback(t.id);
+        this.say(`${t.id} → ${action === "back" ? "sent back with feedback" : S.done}`);
+      } catch (e) { this.say(`${t.id}: ${e.message ?? e}`, true); }
+      delete this.busy[t.id];
+      this.refresh(cx);
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // the feedback box on a card; clicks inside it don't fold the card
+  feedbackBox(t) {
+    const f = this.feedback.get(t.id);
+    const busy = !!this.busy[t.id];
+    const hint = f.items.length ? `answer after ${ARROW}; unanswered lines are left out; free text anywhere` : "what should change, or notes on your decision";
+    return v_flex().id(`fb-${t.id}`).w_full().gap(6).p(8).rounded(6).border(1).border_color(C.accent).bg(C.bg)
+      .on_click((_e, cx) => cx.stop_propagation())
+      .child(h_flex().gap(6).items_center().child(mono(10, C.accent, "YOUR FEEDBACK")).child(mono(10, C.muted, hint)))
+      .child(Textarea.new(f.state).w_full().px(8).py(6).rounded(5).border(1).border_color(C.line).bg(C.card).text_size(12).text_color(C.text))
+      .child(h_flex().flex_wrap().gap(6)
+        .child(this.btn(`fbb-${t.id}`, "Send back with feedback", "go", (cx) => this.sendFeedback(cx, t, "back"), busy))
+        .child(this.btn(`fbd-${t.id}`, `${this.cfg.statuses.done} ✓ with these answers`, "ok", (cx) => this.sendFeedback(cx, t, "done"), busy))
+        .child(this.btn(`fbc-${t.id}`, "Cancel", "plain", (cx) => { this.closeFeedback(t.id); cx.notify(); }, busy)));
   }
 
   // Open review: the note in herdr's editor tab under the board, or in Obsidian (no editor, or asked for)
@@ -927,9 +1009,9 @@ export default class Taskboard extends View {
         actions.push(this.btn(`rv-${t.id}`, "Open review", "go", (cx) => this.openReview(cx, t.id)));
       }
       actions.push(this.btn(`ok-${t.id}`, `${S.done} ✓`, "ok", (cx) => this.edit(cx, t, "done", ["--remove-label", "rework", "--append-notes", `Approved by ${owner} on ${stamp()}.`])));
-      const where = note ? `the "${owner} feedback" section in [[${t.id} review]] and ` : "";
-      actions.push(this.btn(`sb-${t.id}`, "Send back", "plain", (cx) => this.edit(cx, t, "ready",
-        ["-a", "", "--add-label", "rework", ...clearMarks(t), "--append-notes", `Review findings (${owner}, ${stamp()}): sent back by ${owner}. Read ${where}the latest notes here; ask with -s "${S.waiting}" if it is unclear.`], "sent back")));
+      if (note) actions.push(this.btn(`sb-${t.id}`, "Send back", "plain", (cx) => this.openFeedback(cx, t), this.feedback.has(t.id)));
+      else actions.push(this.btn(`sb-${t.id}`, "Send back", "plain", (cx) => this.edit(cx, t, "ready",
+        ["-a", "", "--add-label", "rework", ...clearMarks(t), "--append-notes", `Review findings (${owner}, ${stamp()}): sent back by ${owner}. Read the latest notes here; ask with -s "${S.waiting}" if it is unclear.`], "sent back")));
     }
     if (is("owner_review") && note && this.editor) actions.push(this.btn(`ob-${t.id}`, "Obsidian", "plain", (cx) => this.openReview(cx, t.id, true)));
     if (agent && (is("in_progress") || is("waiting"))) actions.push(this.btn(`go-${t.id}`, "Go to agent", "plain", () => this.goTo(agent.address)));
@@ -953,6 +1035,7 @@ export default class Taskboard extends View {
           .when(agent?.status === "blocked", (e) => e.child(mono(10, C.blocked, "asks you"))))))
       .child(div().font_family(SANS).text_size(13).text_color(C.text).child(t.title))
       .when(!!rv, (el) => el.child(this.reviewBlock(rv, t.id)))
+      .when(this.feedback.has(t.id), (el) => el.child(this.feedbackBox(t)))
       .when(facts.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).items_center().children(facts)))
       .when(open && more.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).items_center().children(more)))
       .when(actions.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(open ? actions : actions.slice(0, 1)))))

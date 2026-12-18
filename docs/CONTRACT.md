@@ -180,6 +180,16 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   the owner; **red** "missing" = any verdict that is no approval; **grey** "no review" = no verdict. The decision count is
   shown but does not change the colour (nearly every review asks about the merge). A template change to the reviewer's
   verdict line or those section titles must keep `review.js` in step.
+- **Feedback box on YOUR REVIEW cards** (`review.js` feedback functions, same test): *Send back* on a card with a review
+  note opens a box on the card instead of moving it. The box is prefilled with one line per item the review asks of the
+  owner (`D1 <decision> → `, `F1 <should fix> → `, `S1 <suggestion> → `, from the sections `Decisions for you`,
+  `Should fix` and `Suggestions`; `None.` sections are skipped). The owner answers after the arrow and may add free text;
+  unanswered item lines are left out. *Send back with feedback* (needs some text) appends the rest to the review note as
+  `## <owner> feedback (<time>, sent back)`, then moves the card to Ready with `rework` and a note naming that section;
+  *Done ✓ with these answers* appends it as `(<time>, accepted)` (only if there is text) and moves the card to Done.
+  The note is written with `writeTextFile`'s expected-text check, read again on a conflict (at most three times);
+  a note that can't be written moves nothing. Business content stays in the vault note; the card only points to it.
+  Without a review note *Send back* moves the card at once, as before.
 - **Agent and tab names** (`names.js`, run by the strip after every board read, also with Manager off): an agent's
   pane is named `TASK-n <title>` while it holds a task (TASK-19, shared key `taskboard.names`). Its tab is named
   `<address> · TASK-n` while it holds a task, else `<address> · <role>` (pool, reviewer, manager) (TASK-123,
