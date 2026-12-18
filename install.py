@@ -30,6 +30,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1330,7 +1331,10 @@ def main(argv: list[str] | None = None) -> int:
         for a in plan.attention:
             print(f"  - {a}")
     if not args.apply:
-        print(f"Dry run: nothing written. {len(plan.steps)} change(s) planned; run again with --apply.")
+        hint = "--apply"
+        if args.config and not paths.config.is_file() and not args.uninstall:
+            hint += f" --config {shlex.quote(posix(args.config))}"
+        print(f"Dry run: nothing written. {len(plan.steps)} change(s) planned; run again with {hint}.")
     else:
         print(f"Done: {len(plan.steps)} change(s) made.")
         if first and not args.uninstall:
