@@ -16,7 +16,7 @@
 //            Handing out and watching cost no tokens: only reviews and messages wake an agent.
 //   "board"  the agents (+ Agent opens a form: folder, supplier, role, model, effort, count; it starts Claude or another installed agent app (on its own model) in new tabs, one at a time, TASK-124; a click on a chip opens a menu: role, model, effort, TASK-125; on a worker's or the reviewer's chip the
 //            model and effort tags show its default, models.js) and eight columns, To Be Refined .. Done. Cards
-//            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: Open review (only with a vault: in the
+//            move To Do <-> Ready; Hand out; Go to agent; on YOUR REVIEW: the review outcome by colour with the AC, review.js; Open review (only with a vault: in the
 //            mod file-editor when it is installed, notes.js, else Obsidian), Done, Send back. A card that belongs to a Jira story carries a chip with the story key and a
 //            left stripe in the story colour; a chip row above the columns filters them by story (taskboard.storyFilter).
 //            With the strip's Stories tab or ctrl-shift-j (shared taskboard.view = "stories") the same part shows the Stories
@@ -42,11 +42,13 @@ import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleT
 import { reviewerRun, managerRun, REVIEWER_MODEL, fixedModel, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { APPS, CLAUDE, OPENCODE_MODEL, appName, ownModel, roleAllowed, withApp, formTag, ROLES, EFFORT_CHOICES, AGENT_COUNTS, folderChoices, newForm, formProblem, effectiveModel, effectiveCount, single, cleanFolder } from "./newagent.js";
 import { MODELS } from "./models.js";
+import { reviewInfo } from "./review.js";
 import { agentsFor, agentWithWork, clearMarks } from "./release.js";
 import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, assignRole,
   sendFresh, sendRun, restartBlock, send, nudgePrompt, MOD, launchAgent, installedApps, setLabel, stamp, commsPrompt, commsPeek, configFrom,
+  readCard, readReviewNote,
 } from "./data.js";
 
 const C = {
@@ -64,6 +66,8 @@ const COL_COLOR = {
   waiting: C.blocked, done: C.done,
 };
 const PRIO_COLOR = { high: C.red, medium: C.accent, low: C.dim };
+// YOUR REVIEW cards by review outcome (review.js): [colour, card background]
+const REVIEW_LOOK = { ok: [C.working, "#16291d"], decide: [C.accent, "#2c2313"], missing: [C.red, "#33191e"], none: [C.idle, C.card] };
 const MONO = "Geist Mono";
 const SANS = "Geist";
 const AUTO = "taskboard.auto"; // shared: Manager on (hand-out, reviews, messages)
@@ -114,7 +118,17 @@ const SAMPLE_TASKS = [
   { id: "TASK-10", title: "ABC-101: Sample story", status: "Waiting", labels: ["jira"] },
   { id: "TASK-10.1", title: "Sample sub-task", status: "In Progress", parentTaskId: "TASK-10", assignees: ["@t4"] },
   { id: "TASK-11", title: "Sample fallback member (ABC-101)", status: "Done", updatedAt: "2026-01-02 10:00" },
+  { id: "TASK-12", title: "Sample review with suggestions", status: "Alex Review" },
+  { id: "TASK-13", title: "Sample review with a gap", status: "Alex Review" },
 ];
+// review.js outcomes of the sample YOUR REVIEW cards: [card, note text]
+const SAMPLE_REVIEWS = {
+  "TASK-6": [{ implementationNotes: "Review: [[TASK-6 review]]. Verdict: Approve. No issues.", acceptanceCriteria: [{ index: 1, text: "Sample criterion", checked: true }] },
+    "---\nverdict: Approve\n---\n## Decisions for you\n- Merge the branch?\n"],
+  "TASK-12": [{ implementationNotes: "Review: [[TASK-12 review]]. Verdict: Approve with suggestions. One nit.", acceptanceCriteria: [{ index: 1, text: "Done part", checked: true }, { index: 2, text: "Open part", checked: false }] },
+    "---\nverdict: Approve with suggestions\n---\n## Checks for you\nRun check 1.\n"],
+  "TASK-13": [{ implementationNotes: "Review: [[TASK-13 review]]. Verdict: Wait for author. Tests fail." }, null],
+};
 // a cx.timer wait, for the steps of an agent's restart (data.js restartClaude)
 const sleeper = (cx) => (ms) => new Promise((done) => cx.timer.after(ms, () => done()));
 // after a restart (data.js restartClaude): which app and model the agent runs now
@@ -148,6 +162,8 @@ export default class Taskboard extends View {
     this.limitInput = null; // strip: the Waiting limit's minutes field
     this.openStory = null; // board, Stories view: the open folder (story card id, or "none"); null = all folders
     this.expanded = new Set(); // board: ids of the cards opened to show all their facts
+    this.cards = new Map(); // board: YOUR REVIEW card id -> {updated, task} (full card, read again when it changes)
+    this.reviews = new Map(); // board: YOUR REVIEW card id -> review.js reviewInfo
     this.doneOpen = false; // board: the Done column lists every card, not only the newest few
     this.form = null; // board: the open "+ Agent" form {folder, app, role, model, effort, count} (newagent.js), or null
     this.apps = [CLAUDE]; // board: the form's suppliers found on this machine (data.js installedApps)
@@ -165,6 +181,7 @@ export default class Taskboard extends View {
     if (checking()) { // draw the configured board from samples; run no programs, start no timers
       this.cfg = configFrom(SAMPLE_CFG);
       this.tasks = SAMPLE_TASKS;
+      for (const [id, [task, note]] of Object.entries(SAMPLE_REVIEWS)) this.reviews.set(id, reviewInfo(task, note));
       this.comms = ["sample.md"];
       this.apps = APPS.map(([v]) => v);
       return;
@@ -251,7 +268,7 @@ export default class Taskboard extends View {
         this.reading = false;
         this.lastRead = Date.now();
       }
-      if (this.part === "board") this.share();
+      if (this.part === "board") { this.share(); await this.readReviews(); }
       if (this.part === "strip") { this.badge(); if (!this.problem) { this.nameAgents(); this.trackWaiting(); } }
       cx.notify();
       if (this.again) this.refresh(cx);
@@ -605,6 +622,40 @@ export default class Taskboard extends View {
   // Details: the card, read-only, in a dialog (card.js)
   details(t) { openOverlay({ mod: MOD, kind: "dialog", width: 900, height: 0.88, props: { part: "card", id: t.id } }); }
 
+  // YOUR REVIEW cards (not Agent_Comms ones): the full card, read again only when it changed, and the review note, read
+  // on every refresh (the owner's feedback changes it without touching the card). A card that can't be read keeps what
+  // it showed; one that left the column is forgotten.
+  async readReviews() {
+    const ids = new Set();
+    for (const t of this.tasks) {
+      if (!isIn(this.cfg, t, "owner_review") || (t.labels ?? []).includes("agent-comms")) continue;
+      ids.add(t.id);
+      try {
+        const updated = t.updatedAt ?? t.updatedDate ?? null;
+        let c = this.cards.get(t.id);
+        if (!c || updated === null || c.updated !== updated) { c = { updated, task: await readCard(this.cfg, t.id) }; this.cards.set(t.id, c); }
+        this.reviews.set(t.id, reviewInfo(c.task, await readReviewNote(this.cfg, t.id)));
+      } catch { /* keep the last one */ }
+    }
+    for (const m of [this.cards, this.reviews]) for (const id of [...m.keys()]) if (!ids.has(id)) m.delete(id);
+  }
+
+  // a YOUR REVIEW card's outcome: level chip with its reasons, the reviewer's one-line summary, the AC with their state
+  reviewBlock(rv, id) {
+    const [fg] = REVIEW_LOOK[rv.level] ?? REVIEW_LOOK.none;
+    const why = [...rv.why, ...(rv.decisions ? [`${rv.decisions} decision${rv.decisions > 1 ? "s" : ""}`] : [])];
+    return v_flex().id(`rv-block-${id}`).w_full().gap(4)
+      .child(h_flex().flex_wrap().gap(6).items_center()
+        .child(h_flex().flex_none().gap(4).items_center().px(6).py(1).rounded(4).border(1).border_color(fg)
+          .child(dot(fg, 6)).child(mono(10, fg, rv.text)))
+        .when(!!rv.verdict && rv.level !== "ok", (el) => el.child(mono(10, C.soft, rv.verdict)))
+        .when(why.length > 0, (el) => el.child(mono(10, C.muted, why.join(" · ")))))
+      .when(!!rv.line, (el) => el.child(div().font_family(SANS).text_size(11).text_color(C.soft).child(rv.line)))
+      .children(rv.ac.map((c) => h_flex().w_full().gap(5).items_start()
+        .child(mono(11, c.checked ? C.working : C.accent, c.checked ? "☑" : "☐"))
+        .child(div().flex_1().min_w(0).font_family(SANS).text_size(11).text_color(c.checked ? C.soft : C.text).child(`#${c.index} ${c.text}`))));
+  }
+
   // Open review: the note in herdr's editor tab under the board, or in Obsidian (no editor, or asked for)
   openReview(cx, id, obsidian = false) {
     cx.spawn(async (cx) => {
@@ -885,10 +936,12 @@ export default class Taskboard extends View {
     actions.push(this.btn(`dt-${t.id}`, "Details", "plain", () => this.details(t)));
 
     const open = this.expanded.has(t.id);
-    const bg = is("waiting") ? C.waitBg : is("owner_review") ? C.ownerBg : C.card;
+    const rv = is("owner_review") ? this.reviews.get(t.id) : null;
+    const look = rv ? REVIEW_LOOK[rv.level] ?? REVIEW_LOOK.none : null;
+    const bg = look ? look[1] : is("waiting") ? C.waitBg : is("owner_review") ? C.ownerBg : C.card;
     const stripe = g ? storyColor(g.key ?? g.story).fg : null;
     return h_flex().id(`card-${t.id}`).w_full().flex_none().rounded(6).overflow_hidden()
-      .bg(bg).border(1).border_color(agent?.status === "blocked" ? C.blocked : C.line)
+      .bg(bg).border(1).border_color(agent?.status === "blocked" ? C.blocked : look ? look[0] : C.line)
       .child(div().w(4).flex_none().self_stretch().bg(stripe ?? "#00000000"))
       .child(v_flex().flex_1().min_w(0).gap(5).px(10).py(8)
       .child(h_flex().w_full().gap(6).items_center()
@@ -899,6 +952,7 @@ export default class Taskboard extends View {
           .child(mono(11, agent ? C.soft : C.muted, `@${who}`))
           .when(agent?.status === "blocked", (e) => e.child(mono(10, C.blocked, "asks you"))))))
       .child(div().font_family(SANS).text_size(13).text_color(C.text).child(t.title))
+      .when(!!rv, (el) => el.child(this.reviewBlock(rv, t.id)))
       .when(facts.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).items_center().children(facts)))
       .when(open && more.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).items_center().children(more)))
       .when(actions.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(open ? actions : actions.slice(0, 1)))))

@@ -154,6 +154,15 @@ export async function commsPeek(cfg) {
 // the reviewer's note for a task; null without a vault
 export const reviewNote = (cfg, id) => (cfg.vault ? `${cfg.vault}/${cfg.vaultFolder}/Reviews/${id} review.md` : null);
 
+// a YOUR REVIEW card's outcome (review.js reviewInfo) comes from the full card (AC, and the notes with the reviewer's
+// verdict line) and from the review note (checks and decisions for the owner)
+export const readCard = async (cfg, id) => JSON.parse(await backlog(cfg, ["task", "view", id.toLowerCase(), "--json"])).task;
+export async function readReviewNote(cfg, id) {
+  const path = reviewNote(cfg, id);
+  if (!path) return null;
+  try { return await readTextFile(path); } catch { return null; } // over 1 MiB or unreadable: no facts
+}
+
 const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
 // Opens a vault note in Obsidian. Resolves to { ok } or { ok: false, why } (note missing, launch failed).
