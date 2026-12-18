@@ -561,7 +561,7 @@ export default class Taskboard extends View {
         seg(`tb-form-app-${v}`, l, (f.app ?? CLAUDE) === v, (cx) => { this.form = withApp(f, v); cx.notify(); })))))
       .child(row("ROLE", ...ROLES.map(([v, l]) => seg(`tb-form-role-${v || "off"}`, l, f.role === v, (cx) => { if (roleAllowed(f, v)) { f.role = v; cx.notify(); } }, !roleAllowed(f, v))),
         ...(own ? [mono(10, C.dim, "reviewer and manager always run on Claude Opus")] : [])))
-      .when(own, (el) => el.child(row("MODEL", mono(11, C.soft, OPENCODE_MODEL))))
+      .when(own, (el) => el.child(row("MODEL", mono(11, C.soft, `set in ${appName(f.app)} itself (use ${OPENCODE_MODEL})`))))
       .when(!own, (el) => el.child(row("MODEL", ...MODELS.map((m) => seg(`tb-form-model-${m}`, m, effectiveModel(f) === m, (cx) => { if (!fixed) { f.model = m; cx.notify(); } }, !!fixed)),
         ...(fixed ? [mono(10, C.dim, `the ${f.role} always runs on Opus`)] : [])))
         .child(row("EFFORT", ...EFFORT_CHOICES.map((e) => seg(`tb-form-effort-${e}`, e, f.effort === e, (cx) => { f.effort = e; cx.notify(); })))))

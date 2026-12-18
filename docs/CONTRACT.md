@@ -297,8 +297,8 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   - **Other agent apps (TASK-91):** a terminal whose `hc get` `status.app` is set and is not `claude-code` (e.g.
     `opencode`) runs its own model. The board doesn't restart it and writes no `model_now`; it types the app's
     new-session command where it knows one (`opencode`: `/new`), then sends the prompt. New OpenCode tabs from
-    + Agent explicitly launch `opencode --model bchat/gpt-6.1-sol` as a temporary b.chat Sonnet caching workaround;
-    their form and launch note show that model. Existing sessions still keep their own selection. The kit does not
+    + Agent start plain `opencode` (OpenCode 2.5.1's interactive mode has no `--model` flag and quits on one); the
+    form asks for `bchat/gpt-6.1-sol` in the OpenCode config as a temporary b.chat Sonnet caching workaround. Existing sessions still keep their own selection. The kit does not
     configure the provider or credentials. README.md, RECIPE.md and install.py must warn that Sonnet cache markers
     restored caching but dropped system instructions in tests, and require both cache and instruction checks.
     Claude Code model/role selection is unchanged. The board line shows

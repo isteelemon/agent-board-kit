@@ -1231,7 +1231,8 @@ IMPORTANT - OpenCode / b.chat Sonnet caching (observed 2026-12-17, OpenCode 2.5.
   Do NOT enable compatibility.cacheFormat = anthropic as a workaround: in our tests caching
   returned but system instructions disappeared (skills, AGENTS.md, memory and environment).
   The gateway cause is not confirmed. Missing instructions are a safety issue, not just a cost issue.
-  For now, + Agent > OpenCode explicitly launches bchat/gpt-6.1-sol instead of Sonnet.
+  For now, set model bchat/gpt-6.1-sol in your OpenCode config instead of Sonnet: + Agent > OpenCode
+  starts plain opencode (2.5.1 has no --model flag for its interactive mode).
   Configure/connect your own bchat provider and verify BOTH cache reads and intact instructions
   before enabling pool pickup. The kit does not install credentials or change OpenCode config.
   Existing sessions are not switched by this installer. Claude Code models/roles are unchanged.

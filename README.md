@@ -17,7 +17,9 @@ Everything stays on your computer. The kit holds no client data, and nothing you
 
 ### Important: temporary OpenCode / b.chat model choice
 
-**The board's OpenCode launcher now uses `bchat/gpt-6.1-sol` explicitly instead of a Sonnet default.**
+**Set `"model": "bchat/gpt-6.1-sol"` in your OpenCode config instead of a Sonnet default.** The board's launcher starts
+plain `opencode` (OpenCode 2.5.1's interactive mode has no `--model` flag; passing one makes it quit), so the model
+comes from your config; the + Agent form names it.
 This applies only to **+ Agent > OpenCode**; Claude Code workers and the Opus manager/reviewer are unchanged.
 Configure your own `bchat` provider and make that model available before using this launcher. The kit does not
 install credentials, rewrite your OpenCode config, or switch existing sessions.
