@@ -137,7 +137,9 @@ class ClaimModelTests(unittest.TestCase):
         acme_low = self.task("ACME work XYZ-1", labels=("theme-acme-jira",), priority="low")
         unsorted_low = self.task("no theme", priority="low")
         self.assert_claimed(self.claim("--agent", "w1"), unsorted_low, "sonnet", "default")  # Unsorted first
+        self.bl("task", "edit", unsorted_low, "-s", "Agent Review")
         self.assert_claimed(self.claim("--agent", "w1"), acme_low, "sonnet", "default")  # low ACME beats high board
+        self.bl("task", "edit", acme_low, "-s", "Agent Review")
         self.assert_claimed(self.claim("--agent", "w1"), board_high, "sonnet", "default")
 
     def test_story_member_counts_as_stories_theme(self):
@@ -224,6 +226,7 @@ class ClaimModelTests(unittest.TestCase):
         self.assert_free(opus)
         self.assert_claimed(self.claim("--agent", "w1"), plain, "sonnet", "default")  # the next one, not the waiting one
         self.assert_free(opus)
+        self.bl("task", "edit", plain, "-s", "Agent Review")
         r = self.claim("--agent", "w1")  # only the waiting one is left
         self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
         self.assertIn("waits for the opus slot", r.stdout)
@@ -354,6 +357,49 @@ class ClaimModelTests(unittest.TestCase):
                          ["released-w1", "released-w2"])
 
     # ---- park (TASK-94) --------------------------------------------------------------------------------------
+
+    def test_waiting_hold_blocks_all_claim_paths(self):
+        waiting = self.task("awaits owner", status=WAITING, assignee="w1")
+        ready = self.task("next work")
+        self.terminals({"w1": {"pickup": "yes", "_app": "opencode"}})
+        for args, me in [((), "w1"), (("--task", ready), "w1"),
+                         (("--agent", "w1"), None), (("--agent", "w1", "--task", ready), None),
+                         (("--agent", "w1", "--peek"), None)]:
+            with self.subTest(args=args, me=me):
+                r = self.claim(*args, me=me)
+                self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+                self.assertIn(f"still holds {WAITING}: {waiting}", r.stderr)
+                self.assert_free(ready)
+                self.assertEqual(self.get(waiting).get("assignees"), ["@w1"])
+
+    def test_other_and_unassigned_waiting_do_not_block(self):
+        self.task("other holder", status=WAITING, assignee="w2")
+        self.task("parked", status=WAITING)
+        ready = self.task("next work")
+        self.terminals({"w1": {"pickup": "yes"}})
+        self.assert_claimed(self.claim("--agent", "w1"), ready, "sonnet", "default")
+
+    def test_multiple_waiting_holds_must_all_be_parked(self):
+        first = self.task("first wait", status=WAITING, assignee="w1")
+        second = self.task("second wait", status=WAITING, assignee="w1")
+        ready = self.task("next work")
+        self.terminals({"w1": {"pickup": "yes"}})
+        self.assertEqual(self.claim("--agent", "w1", "--park", first).returncode, 0)
+        self.assertEqual(self.claim("--agent", "w1").returncode, 3)
+        self.assert_free(ready)
+        self.assertEqual(self.claim("--agent", "w1", "--park", second).returncode, 0)
+        self.assert_claimed(self.claim("--agent", "w1"), ready, "sonnet", "default")
+
+    def test_in_progress_hold_blocks_second_claim_until_hand_in(self):
+        working = self.task("current work", status=WORKING, assignee="w1")
+        ready = self.task("next work")
+        self.terminals({"w1": {"pickup": "yes"}})
+        r = self.claim("--agent", "w1", "--task", ready)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn(f"still holds {WORKING}: {working}", r.stderr)
+        self.assert_free(ready)
+        self.bl("task", "edit", working, "-s", "Agent Review")
+        self.assert_claimed(self.claim("--agent", "w1"), ready, "sonnet", "default")
 
     def test_park_clears_assignee_keeps_waiting(self):
         tid = self.task("needs Finn", status=WAITING, assignee="w1")

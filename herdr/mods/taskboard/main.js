@@ -34,6 +34,7 @@ import { hasEditor, openInEditor } from "./notes.js";
 import { v_flex, h_flex, Input, InputState, Popover, TextareaState, Textarea } from "gpui-base";
 import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, terminals, hc, checking, openOverlay, focused, layout } from "herdr";
 import { planTabSweep, sweepFinished } from "./sweep.js";
+import { flagStaleClaims } from "./staleclaims.js";
 import { isPageTab, isTallTab, findNode, tabCommands } from "./pagetab.js";
 import { planNames, planTabNames } from "./names.js";
 import { planTabOrder } from "./order.js";
@@ -50,7 +51,7 @@ import {
   columns, loadConfig, readTasks, readThemes, moveTask, claim, release, workerPrompt, reviewerPrompt, reviewNote, openInObsidian,
   assignee, sortTasks, isFree, isIn, agentList, manager, managerFree, reviewer, reviewerFree, available, assignRole,
   sendFresh, sendRun, restartBlock, send, nudgePrompt, MOD, launchAgent, installedApps, setLabel, stamp, commsPrompt, commsPeek, configFrom,
-  readCard, readReviewNote, changeReviewNote,
+  readCard, readReviewNote, changeReviewNote, backlog,
 } from "./data.js";
 
 const C = {
@@ -79,6 +80,7 @@ const MESSAGING = "taskboard.messaging"; // shared: {at} while the manager handl
 const NAMES = "taskboard.names"; // shared: {pane: {task, set, prev}} panes the strip named after their task (names.js)
 const TAB_NAMES = "taskboard.tabNames"; // shared: {tab: name} tabs the strip named "<address> · TASK-n|role" (names.js, TASK-123)
 const WAITING = "taskboard.waiting"; // shared: {task: {agent, since, nudged?}} Waiting tasks held by a non-manager agent (waiting.js)
+const STALE_CLAIMS = "taskboard.staleClaims"; // shared: {task: {agent, since, reason, flagged, noted?}}
 const HANDING_OUT = "taskboard.handingOut"; // shared: {agent: at} agents mid hand-out (claimed, restarting or being sent the prompt, TASK-68)
 const WAIT_LIMIT = "taskboard.waitLimit"; // shared: minutes a worker may hold a Waiting task before the nudge
 const FILTER = "taskboard.storyFilter"; // shared: [story card id | "none"] the columns show only these stories; [] = all
@@ -282,7 +284,7 @@ export default class Taskboard extends View {
       if (this.part === "strip") {
         this.badge();
         try { this.sweep(cx); } catch (e) { this.say(`sweep: ${e.message ?? e}`, true); }
-        if (!this.problem) { this.nameAgents(); this.trackWaiting(); }
+        if (!this.problem) { this.nameAgents(); this.trackWaiting(); await this.trackStaleClaims(); }
       }
       cx.notify();
       if (this.again) this.refresh(cx);
@@ -319,6 +321,22 @@ export default class Taskboard extends View {
   }
 
   count(key) { return this.ok ? this.tasks.filter((t) => isIn(this.cfg, t, key)).length : 0; }
+
+  // Strip only, Manager off too. Unknown core state resets the grace clock rather than declaring holders dead.
+  async trackStaleClaims() {
+    if (this.trackingClaims || checking()) return;
+    this.trackingClaims = true;
+    try {
+      const next = await flagStaleClaims(hc, (id) => readCard(this.cfg, id),
+        (id, note) => backlog(this.cfg, ["task", "edit", id, "--append-notes", note]),
+        this.tasks, shared(STALE_CLAIMS) ?? {}, this.cfg.statuses.in_progress,
+        Date.now(), this.cfg.staleClaimMinutes * 60000);
+      if (JSON.stringify(next) !== JSON.stringify(shared(STALE_CLAIMS) ?? {})) setShared(STALE_CLAIMS, next);
+    } catch (e) {
+      setShared(STALE_CLAIMS, e.records ?? null);
+      this.say(`stale claims: ${e.message ?? e}`, true);
+    } finally { this.trackingClaims = false; }
+  }
 
   // Waiting, minus story cards: they never need the owner (TASK-49; new ones are imported to To Be Refined, TASK-116)
   waiting() { return this.ok ? waitingCount(this.tasks, this.cfg.statuses.waiting) : 0; }
@@ -1022,6 +1040,8 @@ export default class Taskboard extends View {
       facts.push(div().px(5).rounded(3).bg(lb).font_family(SANS).text_size(10).text_color(lf).child(l));
     }
     const wr = is("waiting") ? (shared(WAITING) ?? {})[t.id] : null;
+    const stale = is("in_progress") ? (shared(STALE_CLAIMS) ?? {})[t.id] : null;
+    if (stale?.flagged && stale.agent === who) facts.push(mono(10, C.red, `stale holder: ${stale.reason}`));
     if (wr) {
       facts.push(mono(10, C.blocked, waitedText(wr.since, Date.now())));
       if (wr.nudged) facts.push(mono(10, C.mgr, "nudged"));

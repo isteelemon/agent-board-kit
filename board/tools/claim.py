@@ -15,6 +15,8 @@ without a theme comes first), inside a theme sent-back tasks (label rework) firs
 Only tasks whose dependencies are done (isReady) and that nobody holds count. Story cards (label jira) are never
 handed out, not even from the ready column; a story's own status does not block its sub-tasks. A lock file around
 pick-and-edit makes the claim atomic.
+An agent holding In Progress or Waiting work cannot claim another task, including by --task. Finish/release
+In Progress work or summarize and park all Waiting cards first; the hold check shares the claim/park lock.
 
 Model and effort (docs/CONTRACT.md, section 13): the task labels model-<m> / effort-<e> beat the agent's herdr
 terminal labels model=<m> / effort=<e>; without either the model is sonnet and the effort Claude's default. At most
@@ -377,6 +379,17 @@ def main() -> int:
     agent = Agent(name, self_claim=bool(name) and name == (os.environ.get("HC_TERMINAL_ID") or "").lstrip("@"))
 
     with (contextlib.nullcontext() if a.peek else Lock()):
+        # Both self-pickup and board hand-out obey the single-task hold, even with --task.
+        # Run inside the same lock as claim/park so a second claim cannot slip between checks.
+        if name:
+            holding_tasks = json.loads(backlog("task", "list", "--json")).get("tasks", [])
+            held = [f"{t['status']}: {t['id']}" for t in holding_tasks if not t.get("archived") and
+                    t.get("status") in (WORKING, WAITING) and f"@{name}" in (t.get("assignees") or [])]
+            if held:
+                print(f"claim: @{name} still holds {', '.join(held)}; "
+                      "finish/release In Progress work or summarize and --park Waiting work before another claim",
+                      file=sys.stderr)
+                return 3
         tasks = ready_tasks()
         slot_taken = opus_taken()
         if a.task:
