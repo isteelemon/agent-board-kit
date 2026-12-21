@@ -378,12 +378,16 @@ The taskboard strip runs cleanup after refresh, including with Manager off (`swe
 Selecting a tab or adding a live terminal/mod pane clears its clock; removed tabs drop out. The selected tab of
 every space and `focused().tab` are protected, with a fresh synchronous check before each `tab.close`.
 Closing the last unselected empty tab may close its empty space (`confirmed: true`).
+Only spaces whose machine layout is `ready` count, including at the final close check.
+Loading, unavailable or unknown machines reset their tabs' grace clocks.
 
 At most once a minute, without overlapping sweeps, the strip reads `hc ls --all --json`. Its CLI summary omits
 `finished_ms`, so each finished candidate is read with `hc get --json <address>` before comparing the actual
 finish time (never creation time). Missing/invalid finish times are preserved. Any terminal still attached to a
 pane or displayed by the current focus/peek is preserved too. `hc rm` refuses a terminal recovered to live
-state. Failures appear in the strip and retry on a later sweep; they do not stop hand-outs or review rounds.
+state. Each failed record read/removal is skipped so later records still run; all record errors are
+reported together after the loop. Failures appear in the strip and retry on a later sweep;
+they do not stop hand-outs or review rounds.
 
 ### Stale In Progress claims
 

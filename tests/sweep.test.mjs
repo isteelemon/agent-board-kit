@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { ageMinutes, planTabSweep, staleFinished, sweepFinished } from "../herdr/mods/taskboard/sweep.js";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { ageMinutes, readyTabs, planTabSweep, staleFinished, sweepFinished } from "../herdr/mods/taskboard/sweep.js";
 
 const MIN = 60000;
 assert.equal(ageMinutes("12", 5), 12);
@@ -70,4 +72,70 @@ assert.deepEqual(await sweepFinished(async (args) => {
   assert.equal(args[0], "get");
   return result(detail("t1", "finished", 0));
 }, MIN, MIN, () => new Set(protectedNow ? ["t1"] : [])), []);
+// Offline/reconnecting/unknown layouts never count as empty, even with expired clocks.
+const spaceList = [null, "remote", "loading", "missing"].map((machine, i) => ({
+  machine, tabs: [{ id: `tab${i}`, panes: 0 }],
+}));
+const machineList = [{ name: null, layout: "ready" }, { name: "remote", layout: "unavailable" },
+  { name: "loading", layout: "loading" }];
+const readyPlan = (ms, records, now) => planTabSweep(readyTabs(spaceList, ms), [], new Set(), records, now, MIN);
+assert.deepEqual(readyPlan(machineList, { tab0: 0, tab1: 0, tab2: 0, tab3: 0 }, MIN), {
+  toClose: ["tab0"], records: { tab0: 0 },
+});
+assert.deepEqual(readyTabs(spaceList, []), []);
+assert.deepEqual(readyTabs(spaceList, undefined), []);
+const reconnected = [...machineList, { name: "missing", layout: "ready" }]
+  .map((m) => ({ ...m, layout: "ready" }));
+const recovered = readyPlan(reconnected, { tab0: 0 }, 2 * MIN);
+assert.equal(recovered.records.tab1, 2 * MIN);
+assert.deepEqual(recovered.toClose, ["tab0"]);
+assert.deepEqual(readyPlan(reconnected, recovered.records, 3 * MIN).toClose, ["tab0", "tab1", "tab2", "tab3"]);
+
+// Exercise the actual strip method: readiness is checked again before tab.close.
+const main = readFileSync(new URL("../herdr/mods/taskboard/main.js", import.meta.url), "utf8");
+assert.match(main, /import \{[^}]*\bmachines\b[^}]*\} from "herdr"/);
+const method = main.slice(main.indexOf("  sweep(cx) {"), main.indexOf("\n  count(key)"));
+let snapshot = 0;
+let disconnectOnRecheck = true;
+const closed = [];
+let saved;
+const strip = runInNewContext(`({ ${method} })`, {
+  checking: () => false, shared: () => ({ tab0: 0, tab1: 0 }),
+  setShared: (_key, value) => { saved = value; }, Date: { now: () => MIN },
+  spaces: () => spaceList, machines: () => !disconnectOnRecheck || ++snapshot === 1
+    ? [{ name: null, layout: "ready" }] : [], panes: () => [], terminals: () => [],
+  focused: () => null, readyTabs, planTabSweep, run: (_cmd, value) => closed.push(value.id),
+});
+strip.cfg = { tabSweepMinutes: 1 };
+strip.sweeping = true; // no real hc or spawned work
+strip.sweep({});
+assert.deepEqual(closed, []);
+assert.equal(saved.tab0, 0);
+assert.equal(saved.tab1, undefined);
+disconnectOnRecheck = false;
+strip.sweep({});
+assert.deepEqual(closed, ["tab0"]);
+
+// A failed get, invalid JSON, failed rm or thrown runner must not starve later records.
+const failureCalls = [];
+await assert.rejects(sweepFinished(async (args) => {
+  failureCalls.push(args);
+  if (args[0] === "ls") return result({ terminals: ["t1", "t2", "t3", "t4", "t5"]
+    .map((address) => detail(address, "finished", 0)) });
+  if (args[0] === "get") {
+    if (args[2] === "t1") return { code: 1, stderr: "read failed" };
+    if (args[2] === "t2") return { code: 0, stdout: "not json" };
+    return result(detail(args[2], "finished", 0));
+  }
+  if (args[1] === "t3") return { code: 1, stderr: "remove failed" };
+  if (args[1] === "t4") throw new Error("runner failed");
+  return result({ removed: args[1] });
+}, MIN, MIN, () => new Set()), (error) => {
+  assert.match(error.message, /t1 \(get\): read failed/);
+  assert.match(error.message, /t2 \(get\):/);
+  assert.match(error.message, /t3 \(rm\): remove failed/);
+  assert.match(error.message, /t4 \(rm\): runner failed/);
+  assert.deepEqual(failureCalls.filter((args) => args[0] === "rm"), [["rm", "t3"], ["rm", "t4"], ["rm", "t5"]]);
+  return true;
+});
 console.log("sweep.test.mjs ok");
