@@ -1,15 +1,24 @@
 // Theme filter of the columns (TASK-108): which cards the board shows for the selected theme chips, the counts on
-// the chips, whether the story chip row is shown, and how many Done cards to list. Pure: no Herdr calls.
+// the chips, whether the story chip row is shown, and how many Done/To Do cards to list. Pure: no Herdr calls.
 // The theme of a card is themes.js themeOf(); stories.js has the story filter, which this one runs before.
 import { themeOf } from "./themes.js";
 
 export const UNSORTED_TOKEN = "~unsorted"; // the "Unsorted" chip (cards without a theme); no theme key can start with ~
 export const DONE_SHOWN_DEFAULT = 12; // newest Done cards listed while Done is collapsed
+export const TODO_SHOWN_DEFAULT = 20; // newest To Do cards listed while To Do is collapsed
 
 // -> a positive whole number from the config key done_shown, else the default
 export function doneShown(v) {
+  return windowLimit(v, DONE_SHOWN_DEFAULT);
+}
+
+export function todoShown(v) {
+  return windowLimit(v, TODO_SHOWN_DEFAULT);
+}
+
+function windowLimit(v, fallback) {
   const n = typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN;
-  return Number.isInteger(n) && n > 0 ? n : DONE_SHOWN_DEFAULT;
+  return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
 // the selection is a list of theme keys and UNSORTED_TOKEN; empty = no filter ("All")
@@ -49,8 +58,16 @@ export function showStoryRow(selection, themes) {
 
 // Done column: the cards (already sorted newest first) listed now. -> { shown, total, hidden, collapsible }
 export function doneWindow(sorted, limit, expanded) {
+  return cardWindow(sorted, doneShown(limit), expanded);
+}
+
+// To Do uses the same window, with its own configurable limit and expansion state.
+export function todoWindow(sorted, limit, expanded) {
+  return cardWindow(sorted, todoShown(limit), expanded);
+}
+
+function cardWindow(sorted, n, expanded) {
   const total = sorted.length;
-  const n = doneShown(limit);
   const shown = expanded ? sorted : sorted.slice(0, n);
   return { shown, total, hidden: total - shown.length, collapsible: total > n };
 }

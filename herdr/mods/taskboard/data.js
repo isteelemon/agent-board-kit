@@ -22,7 +22,7 @@ import { exec, hc, run, readTextFile, writeTextFile, appHome, home, terminals, a
 import { APPS, CLAUDE, formProblem, tabArgs, labelPlan, appeared, previousHolders } from "./newagent.js";
 import { byRole } from "./order.js";
 import { parseThemes } from "./themes.js";
-import { doneShown } from "./themefilter.js";
+import { doneShown, todoShown } from "./themefilter.js";
 import { parseLimit, DEFAULT_LIMIT_MIN } from "./waiting.js";
 import { ageMinutes, TAB_SWEEP_MINUTES, DEFAULT_FINISHED_MINUTES } from "./sweep.js";
 import { STALE_CLAIM_MINUTES } from "./staleclaims.js";
@@ -83,6 +83,7 @@ export function configFrom(cfg, path = "local.json") {
     browserPort: port(cfg.browser_port) ?? BROWSER_PORT, // the Backlog.md web view (Details)
     // set but not a port number: Details says so and starts nothing (unset or null = the default)
     doneShown: doneShown(cfg.done_shown), // Done column: newest cards listed while it is collapsed
+    todoShown: todoShown(cfg.todo_shown), // To Do column: independent newest-card window
     browserPortBad: cfg.browser_port != null && port(cfg.browser_port) === null ? String(cfg.browser_port) : null,
     waitingLimit: parseLimit(cfg.waiting_limit_minutes) ?? DEFAULT_LIMIT_MIN, // minutes a worker may hold a Waiting task before the nudge (waiting.js)
     tabSweepMinutes: ageMinutes(cfg.empty_tab_minutes, TAB_SWEEP_MINUTES),
@@ -285,6 +286,7 @@ const time = (t) => String(t.updatedAt ?? t.createdAt ?? "");
 
 export function sortTasks(list, key, doneLimit = DONE_SHOWN) { // doneLimit: how many newest Done cards (Infinity = all)
   if (key === "done") return list.slice().sort((a, b) => time(b).localeCompare(time(a))).slice(0, doneLimit);
+  if (key === "todo") return list.slice().sort((a, b) => time(b).localeCompare(time(a)) || compareIds(b.id, a.id)); // newest first, like Done
   if (key === "agent_review" || key === "owner_review") return list.slice().sort((a, b) => time(a).localeCompare(time(b))); // oldest first
   return list.slice().sort((a, b) => ((b.labels ?? []).includes("rework") - (a.labels ?? []).includes("rework"))
     || (PRIO[a.priority] ?? 3) - (PRIO[b.priority] ?? 3) || (a.ordinal ?? 1e12) - (b.ordinal ?? 1e12) || compareIds(a.id, b.id));

@@ -16,6 +16,7 @@
   "obsidian_exe": null,
   "browser_port": 6420,
   "done_shown": 12,
+  "todo_shown": 20,
   "waiting_limit_minutes": 5,
   "empty_tab_minutes": 5,
   "finished_terminal_minutes": 1440,

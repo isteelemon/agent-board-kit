@@ -40,7 +40,7 @@ import { planNames, planTabNames } from "./names.js";
 import { planTabOrder } from "./order.js";
 import { parseLimit, effectiveLimit, planWaiting, dueNudges, markNudged, waitedText } from "./waiting.js";
 import { sections, noJira } from "./themes.js";
-import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow } from "./themefilter.js";
+import { UNSORTED_TOKEN, toggleTheme, cleanThemeSelection, filterByTheme, openCounts, showStoryRow, doneWindow, todoWindow } from "./themefilter.js";
 import { storyFolders, storyGroups, compareIds, storyColor, filterTasks, toggleToken, cleanSelection, NO_STORY, isStory, storyKey, waitingCount } from "./stories.js";
 import { reviewerRun, managerRun, REVIEWER_MODEL, fixedModel, runFor, runTag, modelChoices, isRunLabel, DEFAULT_MODEL, MODEL_LABEL, EFFORT_LABEL } from "./models.js";
 import { APPS, CLAUDE, OPENCODE_MODEL, appName, ownModel, roleAllowed, withApp, formTag, ROLES, EFFORT_CHOICES, AGENT_COUNTS, folderChoices, newForm, formProblem, effectiveModel, effectiveCount, single, cleanFolder } from "./newagent.js";
@@ -170,6 +170,7 @@ export default class Taskboard extends View {
     this.reviews = new Map(); // board: YOUR REVIEW card id -> review.js reviewInfo
     this.feedback = new Map(); // board: YOUR REVIEW card id -> its open feedback box {state, items} (review.js)
     this.doneOpen = false; // board: the Done column lists every card, not only the newest few
+    this.todoOpen = false; // board: independent To Do window, collapsed on load
     this.form = null; // board: the open "+ Agent" form {folder, app, role, model, effort, count} (newagent.js), or null
     this.apps = [CLAUDE]; // board: the form's suppliers found on this machine (data.js installedApps)
     this.folderInput = null; // board: the form's folder field
@@ -1150,7 +1151,11 @@ export default class Taskboard extends View {
     const shown = ok ? filterTasks(filterByTheme(this.tasks, themeSel, this.themes, groups), selection, groups) : [];
     const column = ([key, status, label]) => {
       const all = sortTasks(shown.filter((t) => t.status === status), key, Infinity);
-      const win = key === "done" ? doneWindow(all, this.cfg.doneShown, this.doneOpen) : { shown: all, total: all.length, hidden: 0, collapsible: false };
+      const windowed = key === "done" || key === "todo";
+      const expanded = key === "done" ? this.doneOpen : this.todoOpen;
+      const limit = key === "done" ? this.cfg.doneShown : this.cfg.todoShown;
+      const win = key === "done" ? doneWindow(all, limit, expanded) : key === "todo" ? todoWindow(all, limit, expanded)
+        : { shown: all, total: all.length, hidden: 0, collapsible: false };
       const list = win.shown;
       const total = win.total;
       const secTotal = new Map(sections(all, this.themes, groups).map((x) => [x.theme?.key ?? null, x.tasks.length]));
@@ -1159,7 +1164,7 @@ export default class Taskboard extends View {
           .child(dot(COL_COLOR[key]))
           .child(mono(11, key === "ready" || key === "owner_review" ? COL_COLOR[key] : C.muted, label))
           .child(div().px(5).rounded(8).bg(C.raised).font_family(MONO).text_size(10).text_color(C.muted)
-            .child(key === "done" && total > list.length ? `${list.length} of ${total}` : String(total))))
+            .child(windowed && total > list.length ? `${list.length} of ${total}` : String(total))))
         .child(v_flex().id(`list-${key}`).w_full().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
           .children(sections(list, this.themes, groups).flatMap((sec) => [
             ...(sec.theme ? [h_flex().w_full().flex_none().gap(6).items_center().pt(2)
@@ -1167,10 +1172,10 @@ export default class Taskboard extends View {
               .child(mono(10, C.dim, secTotal.get(sec.theme.key) > sec.tasks.length ? `${sec.tasks.length} of ${secTotal.get(sec.theme.key)}` : String(sec.tasks.length)))] : []),
             ...sec.tasks.map((t) => this.card(t, agents, reviewing, groups)),
           ]))
-          .when(win.collapsible, (el) => el.child(div().id("done-toggle").w_full().flex_none().py(4).flex().justify_center().cursor_pointer()
+          .when(win.collapsible, (el) => el.child(div().id(`${key}-toggle`).w_full().flex_none().py(4).flex().justify_center().cursor_pointer()
             .hover((st) => st.opacity(0.8)).font_family(MONO).text_size(11).text_color(C.accent)
-            .on_click((_e, cx) => { this.doneOpen = !this.doneOpen; cx.notify(); })
-            .child(this.doneOpen ? `▴ only the newest ${this.cfg.doneShown}` : `▾ show all ${win.total} (${win.hidden} more)`)))
+            .on_click((_e, cx) => { if (key === "done") this.doneOpen = !this.doneOpen; else this.todoOpen = !this.todoOpen; cx.notify(); })
+            .child(expanded ? `▴ only the newest ${limit}` : `▾ show all ${win.total} (${win.hidden} more)`)))
           .when(!list.length, (el) => el.child(div().py(14).w_full().flex().justify_center().font_family(SANS).text_size(12).text_color(C.dim)
             .child(key === "ready" ? "Move tasks here for agents." : "—"))));
     };
