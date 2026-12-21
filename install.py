@@ -34,6 +34,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import tarfile
 import urllib.request
 from dataclasses import dataclass, field
@@ -434,7 +435,7 @@ def plan_file(plan: Plan, target: Path, data: bytes) -> None:
 
     def run(target=target, data=data):
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        atomic_write(target, data)
     plan.steps.append(run)
 
 
@@ -531,7 +532,7 @@ def plan_keys(plan: Plan, replace: set[str]) -> None:
         return
     data = dumps(doc, crlf=b"\r\n" in raw)
     plan.say("merge", target)
-    plan.steps.append(lambda: target.write_bytes(data))
+    plan.steps.append(lambda: atomic_write(target, data))
 
 
 def hook_script(cmd: str) -> str | None:
@@ -643,7 +644,7 @@ def plan_settings(plan: Plan, values: dict, flags: dict, installed_hooks: set[st
 
     def run():
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        atomic_write(target, data)
     plan.steps.append(run)
 
 
@@ -978,7 +979,7 @@ def plan_stale(plan: Plan) -> None:
 
 
 def build_plan(args, paths: Paths) -> Plan:
-    manifest = load_json(paths.manifest, "installed.json") if paths.manifest.is_file() else {}
+    manifest = load_record(paths)
     # config
     cfg_lines = []
     if paths.config.is_file():
@@ -1010,7 +1011,7 @@ def build_plan(args, paths: Paths) -> Plan:
 
         def run():
             paths.config.parent.mkdir(parents=True, exist_ok=True)
-            paths.config.write_bytes(data)
+            atomic_write(paths.config, data)
         plan.steps.append(run)
     else:
         plan.say("reuse", paths.config)
@@ -1066,9 +1067,9 @@ HERDR_GENERATED = ["gpui-kit.d.ts", "jsconfig.json"]  # written into a mod folde
 
 
 def build_uninstall(args, paths: Paths) -> Plan:
-    if not paths.manifest.is_file():
+    if not paths.manifest.is_file() and not journal_path(paths).is_file():
         raise InstallError(f"nothing to uninstall: {posix(paths.manifest)} missing")
-    manifest = load_json(paths.manifest, "installed.json")
+    manifest = load_record(paths)
     plan = Plan(cfg={}, paths=paths, apply=args.apply, test_home=args.home is not None, manifest=manifest)
     plan.lines.append("kit files")
     removed: list[Path] = []
@@ -1177,7 +1178,8 @@ def build_uninstall(args, paths: Paths) -> Plan:
         plan.steps.append(lambda task=task: subprocess.run(["schtasks", "/Delete", "/TN", task, "/F"], check=True,
                                                            capture_output=True))
     plan.say("remove", paths.manifest)
-    plan.steps.append(lambda: paths.manifest.unlink())
+    plan.steps.append(lambda: paths.manifest.unlink(missing_ok=True))
+    plan.steps.append(lambda: journal_path(paths).unlink(missing_ok=True))
     plan.lines.append("kept")
     plan.say("keep", paths.config, "your config; delete it yourself if you are done with the kit")
     plan.say("keep", "the board (tasks, themes.json, backlog/config.yml) and the vault", "your data")
@@ -1202,28 +1204,96 @@ def herdr_check(mods: list[Path], herdr_home: Path) -> list[str]:
     return bad
 
 
-def write_manifest(plan: Plan) -> None:
-    """Record the kit files as they are on disk: a file counts as the kit's only if it holds what the kit
-    planned; a file skipped because it was changed keeps its earlier entry."""
-    old = load_json(plan.paths.manifest, "installed.json") if plan.paths.manifest.is_file() else {}
+def atomic_write(target: Path, data: bytes) -> None:
+    """Publish complete bytes, leaving the previous file intact if the process stops during the write."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=target.name + ".", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def journal_path(paths: Paths) -> Path:
+    return paths.manifest.with_name("install-pending.json")
+
+
+def reconcile_record(paths: Paths, old: dict, planned: dict, new_files: dict, test_home: bool = True) -> dict:
+    """Use the write-ahead candidates only when disk confirms them; never claim matching owner files."""
     files = {}
-    for path in sorted(plan.considered | set(old.get("files", {}))):
+    for path in sorted(set(new_files) | set(old.get("files", {}))):
         cur = read_bytes(Path(path))
         if cur is None:
             continue
-        if path in plan.new_files and sha(cur) in (plan.new_files[path], old.get("files", {}).get(path)):
+        if path in new_files and sha(cur) in (new_files[path], old.get("files", {}).get(path)):
             files[path] = sha(cur)
-        elif path in old.get("files", {}) and path not in plan.new_files and sha(cur) != old["files"][path]:
+        elif path in old.get("files", {}):
+            # Includes stale files whose removal has not run, and owner-modified files (old hash only).
             files[path] = old["files"][path]
-    new = {"version": MANIFEST_VERSION, "kit": posix(KIT), "files": files,
-           "keys_added": plan.manifest.get("keys_added", {}),
-           "keys_replaced": plan.manifest.get("keys_replaced", {}),
-           "hook_commands": plan.manifest.get("hook_commands", {}),
-           "status_line": plan.manifest.get("status_line"),
-           "scheduled_task": plan.manifest.get("scheduled_task")}
+
+    keys_path = paths.herdr / "keys.json"
+    keys = load_json(keys_path, "keys.json") if keys_path.is_file() else {}
+    added, replaced = {}, {}
+    # Prefer the planned binding, but keep old ownership until its update/removal is on disk.
+    for candidate in (old, planned):
+        for ref, action in candidate.get("keys_added", {}).items():
+            section, key = ref.split("/", 1)
+            if keys.get(section, {}).get(key) == action:
+                added[ref] = action
+                replaced.pop(ref, None)
+                if ref in candidate.get("keys_replaced", {}):
+                    replaced[ref] = candidate["keys_replaced"][ref]
+    settings_path = paths.claude / "settings.json"
+    settings = load_json(settings_path, "settings.json") if settings_path.is_file() else {}
+    hooks = {}
+    for candidate in (old, planned):
+        for event, commands in candidate.get("hook_commands", {}).items():
+            present = {h.get("command") for g in settings.get("hooks", {}).get(event, [])
+                       for h in g.get("hooks", [])}
+            for command in commands:
+                if command in present and command not in hooks.get(event, []):
+                    hooks.setdefault(event, []).append(command)
+    status = (settings.get("statusLine") or {}).get("command")
+    status = status if status and status in (old.get("status_line"), planned.get("status_line")) else None
+    scheduled = old.get("scheduled_task")
+    if not test_home and os.name == "nt":
+        candidate = planned.get("scheduled_task") or scheduled
+        scheduled = candidate if candidate and task_exists(candidate) else None
+    return {"version": MANIFEST_VERSION, "kit": posix(KIT), "files": files,
+            "keys_added": added, "keys_replaced": replaced, "hook_commands": hooks,
+            "status_line": status, "scheduled_task": scheduled}
+
+
+def load_record(paths: Paths) -> dict:
+    pending = journal_path(paths)
+    if pending.is_file():
+        journal = load_json(pending, "install-pending.json")
+        return reconcile_record(paths, journal["old"], journal["planned"], journal["new_files"],
+                                journal.get("test_home", True))
+    return load_json(paths.manifest, "installed.json") if paths.manifest.is_file() else {}
+
+
+def begin_apply(plan: Plan) -> None:
+    """Durably save candidates before any step: a hard kill cannot run a finally block."""
+    atomic_write(journal_path(plan.paths), dumps({"old": load_record(plan.paths),
+                                                "planned": plan.manifest, "new_files": plan.new_files,
+                                                "test_home": plan.test_home}))
+
+
+def write_manifest(plan: Plan) -> None:
+    old = load_record(plan.paths)
+    new = reconcile_record(plan.paths, old, plan.manifest, plan.new_files, plan.test_home)
     if new != old:
-        plan.paths.manifest.parent.mkdir(parents=True, exist_ok=True)
-        plan.paths.manifest.write_bytes(dumps(new))
+        atomic_write(plan.paths.manifest, dumps(new))
+    elif not plan.paths.manifest.is_file() or journal_path(plan.paths).is_file():
+        atomic_write(plan.paths.manifest, dumps(new))
+    journal_path(plan.paths).unlink(missing_ok=True)
 
 
 NEXT_STEPS = """
@@ -1319,6 +1389,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.apply:
         try:
+            if not args.uninstall:
+                begin_apply(plan)
             for step in plan.steps:
                 step()
         except (OSError, subprocess.CalledProcessError, InstallError) as e:
@@ -1326,8 +1398,7 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 1
         finally:
-            # record what was written even on Ctrl+C or a kill, not only a handled error, so a re-run can
-            # finish the job instead of leaving the kit's own files unrecorded (TASK-165)
+            # Ctrl+C and handled failures checkpoint here. Hard termination recovers from the journal.
             if not args.uninstall:
                 write_manifest(plan)
         if plan.mods and not args.no_check:

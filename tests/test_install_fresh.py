@@ -118,7 +118,7 @@ class FreshInstall(unittest.TestCase):
 
 
 class WriteManifestOnInterrupt(unittest.TestCase):
-    """TASK-165: the install record is written even when --apply is interrupted (Ctrl+C, a kill) partway through
+    """TASK-165: the install record is written even when --apply is interrupted (Ctrl+C) partway through
     the steps, not only after a handled error, so a re-run doesn't leave the kit's own files unrecorded."""
 
     def test_keyboard_interrupt_mid_apply_still_writes_the_record(self):

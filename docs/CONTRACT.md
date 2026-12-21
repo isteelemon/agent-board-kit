@@ -413,6 +413,13 @@ stays in the kit's git history (last commit with them: the parent of the TASK-11
   its hash, plus the shortcuts and hook entries it added. A file counts as the kit's only while it still has
   that hash: an update replaces it, `--uninstall` removes it; a changed one is skipped and reported.
   Kit files a later install no longer has (a feature switched off) are removed if unchanged.
+- **Interrupted install:** before applying steps, `install-pending.json` beside the install record atomically
+  saves the old record and eligible planned ownership candidates. Install and uninstall reconcile that journal
+  with disk on their next run, including after hard process termination (no `finally`). Planned files and merged
+  keys/settings are published atomically; stale files and metadata remain recorded until their removal actually
+  happens. A completed checkpoint writes `installed.json` atomically before deleting the journal. Dry runs only
+  read recovery state. This protects process termination, not a guarantee against storage failure or power loss;
+  a hard stop during a temporary-file write can leave an unowned temporary file beside the target.
 - **Programs:** every run lists the programs the kit needs; a missing required one is reported, not installed.
   `--get-backlog` downloads Backlog.md from the npm registry and writes it only if its sha512 matches
   `BACKLOG_SHA512` (change version and hashes together, from `https://registry.npmjs.org/backlog.md-<platform>/<version>`).
