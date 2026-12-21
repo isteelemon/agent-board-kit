@@ -32,8 +32,8 @@ import { View, div } from "gpui-kit";
 import CardView from "./card.js";
 import { hasEditor, openInEditor } from "./notes.js";
 import { v_flex, h_flex, Input, InputState, Popover, TextareaState, Textarea } from "gpui-base";
-import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, terminals, hc, checking, openOverlay, focused, layout } from "herdr";
-import { planTabSweep, sweepFinished } from "./sweep.js";
+import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, machines, terminals, hc, checking, openOverlay, focused, layout } from "herdr";
+import { readyTabs, planTabSweep, sweepFinished } from "./sweep.js";
 import { flagStaleClaims } from "./staleclaims.js";
 import { isPageTab, isTallTab, findNode, tabCommands } from "./pagetab.js";
 import { planNames, planTabNames } from "./names.js";
@@ -298,7 +298,7 @@ export default class Taskboard extends View {
     const key = "taskboard.staleTabs";
     const before = shared(key) ?? {};
     const now = Date.now();
-    const plan = () => planTabSweep(spaces().flatMap((s) => s.tabs ?? []), panes(),
+    const plan = () => planTabSweep(readyTabs(spaces(), machines()), panes(),
       new Set(terminals().filter((t) => t.state === "live").map((t) => t.address)),
       before, now, this.cfg.tabSweepMinutes * 60000, focused()?.tab);
     const next = plan();

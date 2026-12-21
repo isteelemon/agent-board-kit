@@ -7,6 +7,12 @@ export function ageMinutes(v, fallback) {
   return Number.isSafeInteger(n) && n > 0 && n <= 30 * 24 * 60 ? n : fallback;
 }
 
+// Missing terminals are meaningful only after that machine's layout has loaded.
+export function readyTabs(spaceList, machineList) {
+  const ready = new Set((machineList ?? []).filter((m) => m.layout === "ready").map((m) => m.name));
+  return (spaceList ?? []).filter((s) => ready.has(s.machine)).flatMap((s) => s.tabs ?? []);
+}
+
 // Preserve page/mixed tabs, selected tabs in every space, and unknown pane snapshots.
 // A truly empty tab (zero panes) counts too. Looking at it resets its grace period.
 export function planTabSweep(tabs, paneList, liveAddresses, records, now, graceMs, shown) {
@@ -43,14 +49,20 @@ export async function sweepFinished(hc, ageMs, now, protectedAddresses) {
   const list = await json(hc, ["ls", "--all", "--json"]);
   if (!Array.isArray(list.terminals)) throw new Error("hc ls lacks terminals");
   const removed = [];
+  const errors = [];
   for (const t of list.terminals) {
     if (t.state !== "finished" || typeof t.address !== "string" || protectedAddresses().has(t.address)) continue;
-    const detail = await json(hc, ["get", "--json", t.address]);
-    if (detail.address !== t.address || !staleFinished([detail], ageMs, now).length
-        || protectedAddresses().has(t.address)) continue;
-    const r = await hc(["rm", t.address]); // core refuses a terminal that became live again
-    if (r.code !== 0) throw new Error((r.stderr || r.stdout || `hc rm exited ${r.code}`).trim());
-    removed.push(t.address);
+    let operation = "get";
+    try {
+      const detail = await json(hc, ["get", "--json", t.address]);
+      if (detail.address !== t.address || !staleFinished([detail], ageMs, now).length
+          || protectedAddresses().has(t.address)) continue;
+      operation = "rm";
+      const r = await hc(["rm", t.address]); // core refuses a terminal that became live again
+      if (r.code !== 0) throw new Error((r.stderr || r.stdout || `hc rm exited ${r.code}`).trim());
+      removed.push(t.address);
+    } catch (e) { errors.push(`${t.address} (${operation}): ${e.message ?? e}`); }
   }
+  if (errors.length) throw new Error(errors.join("; "));
   return removed;
 }
