@@ -101,7 +101,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `obsidian_exe` | path or null | Obsidian program the taskboard's "Open review" starts on Windows; null = the standard per-user install (`~/AppData/Local/Programs/Obsidian/Obsidian.exe`). macOS/Linux use `open`/`xdg-open` | default `null` |
 | `browser_port` | integer | port of the Backlog.md web view (`backlog browser`) that the taskboard's Details button opens (`http://127.0.0.1:<port>/board/<TASK-n>`) and starts when the port doesn't answer; a value that is not a port number (1-65535) makes Details report it and start nothing | default `6420` |
 | `done_shown` | integer | how many of the newest Done cards the taskboard lists while the Done column is collapsed (a toggle at the foot of the column shows all); not a positive whole number = default | default `12` |
-| `todo_shown` | integer | how many of the newest To Do cards the taskboard lists while the To Do column is collapsed; independent show-all toggle, same limit validation as Done | default `12` |
+| `todo_shown` | integer | how many of the newest To Do cards the taskboard lists while the To Do column is collapsed; independent show-all toggle, same limit validation as Done | default `20` |
 | `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
 | `waiting_limit_minutes` | integer | default of the taskboard strip's Waiting limit: minutes a board worker may hold a task in Waiting before the strip (Manager on) nudges it to write a hand-over summary and park the task (`claim.py --park`, section 14); the strip's input field overrides it and keeps its value across restarts; invalid = 5 | default `5` |
 | `stale_claim_minutes` | integer | grace for a finished/missing core terminal holding an In Progress card, measured from first successful observation; positive whole minutes up to 43200, invalid = 5; the strip flags the card and appends a reason note, never auto-releases it | default `5` |
@@ -231,7 +231,7 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
   ignored. Without one, a story card or a card belonging to a story gets the theme flagged `"stories": true`;
   everything else is **Unsorted**, listed first. Columns show theme section headers (empty ones hidden), cards in
   the existing order inside each (Done and To Do newest-first by updatedAt, falling back to createdAt; review
-  columns oldest-first). Done and To Do independently default to the newest 12 cards after theme/story filtering;
+  columns oldest-first). Done defaults to the newest 12 cards and To Do to the newest 20 after theme/story filtering;
   their show-all toggles retain newest-first order. Collapsed column and visible theme section counts show
   `n of total` when cards are hidden. This is view-only: pickup and strip counts still use every card.
   **no Jira** chip: a card in a

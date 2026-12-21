@@ -10,11 +10,19 @@ const cards = Array.from({ length: 15 }, (_, i) => ({
   id: `TASK-${i + 1}`, status: "Queued", updatedAt: `2026-01-${String(i + 1).padStart(2, "0")}`,
   labels: [i > 10 ? "theme-acme-jira" : "theme-board-herdr"],
 }));
-for (const [value, expected] of [[undefined, 12], [null, 12], [0, 12], [-1, 12], [1.5, 12],
-  [true, 12], ["", 12], ["oops", 12], [Infinity, 12], [3, 3], ["7", 7]]) {
+const defaultCards = Array.from({ length: 25 }, (_, i) => ({ id: `TASK-${i + 1}` }));
+for (const [value, expected] of [[undefined, 20], [null, 20], [0, 20], [-1, 20], [1.5, 20],
+  [true, 20], ["", 20], ["oops", 20], [Infinity, 20], [3, 3], ["7", 7], [12, 12]]) {
   assert.equal(todoShown(value), expected);
-  assert.equal(todoWindow(cards, value, false).shown.length, expected);
+  assert.equal(todoWindow(defaultCards, value, false).shown.length, expected);
 }
+for (const [size, expanded, counts] of [[0, false, [0, 0, false]], [19, false, [19, 0, false]],
+  [20, false, [20, 0, false]], [21, false, [20, 1, true]], [25, true, [25, 0, true]]]) {
+  const win = todoWindow(defaultCards.slice(0, size), undefined, expanded);
+  assert.deepEqual([win.shown.length, win.hidden, win.collapsible], counts);
+  assert.equal(win.total, size);
+}
+assert.equal(doneWindow(defaultCards, undefined, false).shown.length, 12);
 for (const [size, expanded, counts] of [[0, false, [0, 0, false]], [5, false, [5, 0, false]],
   [12, false, [12, 0, false]], [15, false, [12, 3, true]], [15, true, [15, 0, true]]]) {
   const win = todoWindow(cards.slice(0, size), 12, expanded);
@@ -37,7 +45,7 @@ assert.equal(sortTasks([{ id: "TASK-1", createdAt: "2026-02-01", priority: "low"
 assert.equal(sortTasks([{ id: "TASK-1" }, { id: "TASK-2" }], "todo")[0].id, "TASK-2");
 assert.equal(sortTasks([{ id: "TASK-1", priority: "low" }, { id: "TASK-2", priority: "high" }], "ready")[0].id, "TASK-2");
 const mapping = data.match(/todoShown: ([^\n]+),/)[1];
-for (const [value, expected] of [[undefined, 12], [null, 12], [0, 12], ["bad", 12], [4, 4]])
+for (const [value, expected] of [[undefined, 20], [null, 20], [0, 20], ["bad", 20], [4, 4]])
   assert.equal(runInNewContext(mapping, { cfg: { todo_shown: value }, todoShown }), expected);
 
 // Execute board() with a builder stub: inspect actual card counts, headers and independent click callbacks.

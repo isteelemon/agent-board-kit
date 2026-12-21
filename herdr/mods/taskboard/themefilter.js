@@ -5,7 +5,7 @@ import { themeOf } from "./themes.js";
 
 export const UNSORTED_TOKEN = "~unsorted"; // the "Unsorted" chip (cards without a theme); no theme key can start with ~
 export const DONE_SHOWN_DEFAULT = 12; // newest Done cards listed while Done is collapsed
-export const TODO_SHOWN_DEFAULT = 12; // newest To Do cards listed while To Do is collapsed
+export const TODO_SHOWN_DEFAULT = 20; // newest To Do cards listed while To Do is collapsed
 
 // -> a positive whole number from the config key done_shown, else the default
 export function doneShown(v) {
