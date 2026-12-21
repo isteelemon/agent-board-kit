@@ -103,6 +103,7 @@ config file, that is in `~/.agent-board/` (or the folder of `AGENT_BOARD_CONFIG`
 | `done_shown` | integer | how many of the newest Done cards the taskboard lists while the Done column is collapsed (a toggle at the foot of the column shows all); not a positive whole number = default | default `12` |
 | `hc_exe` | path or null | herdr's `hc`, which `claim.py` uses to read terminal labels (section 13); null = `hc` on PATH | default `null` |
 | `waiting_limit_minutes` | integer | default of the taskboard strip's Waiting limit: minutes a board worker may hold a task in Waiting before the strip (Manager on) nudges it to write a hand-over summary and park the task (`claim.py --park`, section 14); the strip's input field overrides it and keeps its value across restarts; invalid = 5 | default `5` |
+| `stale_claim_minutes` | integer | grace for a finished/missing core terminal holding an In Progress card, measured from first successful observation; positive whole minutes up to 43200, invalid = 5; the strip flags the card and appends a reason note, never auto-releases it | default `5` |
 | `agent_default_folder` | path or null | the folder the taskboard's "+ Agent" form starts with (the form opens a tab running Claude, or another installed agent app, there, with the chosen role, model and effort, or up to four such tabs one after another for Pool/Off; the folders of the running agents are offered next to it); null = the field starts empty | default `null` |
 | `owner_kept_files` | list of strings | kit files the owner keeps as their own version, as path endings with `/` (e.g. `"manager/MANAGER.md"`, `".claude/agents/secretary.md"`); `install.py` leaves an existing copy that differs from the kit alone and lists it as `keep`, not under Needs attention (so it no longer exits 3 because of it); a missing file is still written | default `[]` |
 | `deny_words_file` | path | file of deny words for the kit repo's pre-push check (section 10); kept outside the repo | default `"~/.agent-board/deny-words.txt"` |
@@ -384,6 +385,24 @@ finish time (never creation time). Missing/invalid finish times are preserved. A
 pane or displayed by the current focus/peek is preserved too. `hc rm` refuses a terminal recovered to live
 state. Failures appear in the strip and retry on a later sweep; they do not stop hand-outs or review rounds.
 
+### Stale In Progress claims
+
+The strip checks after each successful board refresh, including with Manager off (`staleclaims.js`,
+`tests/staleclaims.test.mjs`). A successful `hc ls --all --json` core snapshot is authoritative: a terminal
+in state `finished`, or an address missing from that complete snapshot, starts a grace clock. A live terminal
+is never stale, even when the agent reports `done`, is in a shell, or is absent from the agent list.
+Shared key `taskboard.staleClaims` stores `{task: {agent, since, reason, flagged, noted?}}`.
+Recovery to live, loss/change of assignee, or leaving In Progress clears the episode; a failed/invalid core read
+clears all clocks and reports an error rather than counting an outage as missing terminals. Only single-holder,
+non-archived In Progress cards are tracked; Waiting keeps its existing park rule.
+
+After `stale_claim_minutes`, the card shows a red `stale holder: <reason>` fact even when collapsed, and the
+strip appends one note per observed episode naming the holder, reason, observation time and grace period.
+It re-reads the card before appending, skipping a moved or reassigned card. Flagging preserves status, assignee,
+branch/worktree notes and locks: the owner explicitly releases or resumes unfinished work. There is no
+automatic reassignment or terminal kill. A note failure reports an error and is retried on a later refresh.
+The final card read/append is not an atomic compare-and-edit, but can only add a diagnostic note, not release work.
+
 ## 8. Removed parts (TASK-113, 2026-12-11)
 
 The owner dropped the office view until the way of working is settled. Gone from the kit: the third-party
@@ -536,5 +555,12 @@ Decided by the owner on 2026-12-11. A worker waiting on the owner must not idle 
 - **`claim.py --park TASK-n`:** under the board lock, only for a Waiting task the caller holds. The task stays in
   Waiting, the assignee is cleared, the notes get `Parked by @<agent> on <time>`. The agent then holds nothing, so
   the normal hand-out gives it the next free task.
+- **Single task hold:** under the same board lock, `claim.py` refuses a new claim (exit 3) if the
+  target agent holds any non-archived In Progress or Waiting card. Applies to self-claims and `--agent`, including `--task`;
+  agent-specific `--peek` reports the same restriction without edits.
+  Finish/release In Progress work or park all Waiting work first. Unassigned cards and cards held by another agent
+  do not block pickup. This prevents the Waiting-limit
+  park-and-stop prompt from stranding a second claim created through either normal claim path. Existing double
+  holds created before rollout or by direct board edits require explicit owner handling; this is not a migration.
 - **Afterwards:** the owner answers in the notes and moves the task to Ready for Agent; any agent picks it up,
   reads the parked summary and the answer, and continues in the recorded worktree/branch.
