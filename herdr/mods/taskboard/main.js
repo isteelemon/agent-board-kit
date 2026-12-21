@@ -32,7 +32,8 @@ import { View, div } from "gpui-kit";
 import CardView from "./card.js";
 import { hasEditor, openInEditor } from "./notes.js";
 import { v_flex, h_flex, Input, InputState, Popover, TextareaState, Textarea } from "gpui-base";
-import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, checking, openOverlay, focused, layout } from "herdr";
+import { props, run, shared, setShared, watchFolder, nextCommand, setBadge, agents, panes, spaces, terminals, hc, checking, openOverlay, focused, layout } from "herdr";
+import { planTabSweep, sweepFinished } from "./sweep.js";
 import { isPageTab, isTallTab, findNode, tabCommands } from "./pagetab.js";
 import { planNames, planTabNames } from "./names.js";
 import { planTabOrder } from "./order.js";
@@ -278,9 +279,42 @@ export default class Taskboard extends View {
         this.lastRead = Date.now();
       }
       if (this.part === "board") { this.share(); await this.readReviews(); }
-      if (this.part === "strip") { this.badge(); if (!this.problem) { this.nameAgents(); this.trackWaiting(); } }
+      if (this.part === "strip") {
+        this.badge();
+        try { this.sweep(cx); } catch (e) { this.say(`sweep: ${e.message ?? e}`, true); }
+        if (!this.problem) { this.nameAgents(); this.trackWaiting(); }
+      }
       cx.notify();
       if (this.again) this.refresh(cx);
+    });
+  }
+
+  // Strip only, including Manager off. Tabs are rechecked synchronously before closing;
+  // terminal history runs at most once a minute, with a guard against overlapping reads.
+  sweep(cx) {
+    if (checking()) return;
+    const key = "taskboard.staleTabs";
+    const before = shared(key) ?? {};
+    const now = Date.now();
+    const plan = () => planTabSweep(spaces().flatMap((s) => s.tabs ?? []), panes(),
+      new Set(terminals().filter((t) => t.state === "live").map((t) => t.address)),
+      before, now, this.cfg.tabSweepMinutes * 60000, focused()?.tab);
+    const next = plan();
+    if (JSON.stringify(next.records) !== JSON.stringify(before)) setShared(key, next.records);
+    for (const id of next.toClose) {
+      if (plan().toClose.includes(id)) run("tab.close", { id, confirmed: true });
+    }
+    if (this.sweeping || now - (this.lastSweep ?? 0) < 60000) return;
+    this.sweeping = true;
+    this.lastSweep = now;
+    cx.spawn(async (cx) => {
+      try {
+        // Do not remove history still attached to a pane, or displayed in a peek/layout block.
+        const protectedAddresses = () => new Set([...panes().map((p) => p.terminal),
+          focused()?.terminal, focused()?.shown, focused()?.agent].filter(Boolean));
+        await sweepFinished(hc, this.cfg.finishedMinutes * 60000, now, protectedAddresses);
+      } catch (e) { this.say(`sweep: ${e.message ?? e}`, true); }
+      finally { this.sweeping = false; cx.notify(); }
     });
   }
 

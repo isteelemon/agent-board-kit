@@ -116,6 +116,12 @@ name.
 
 New keys: snake_case, optional, with a default written here and in `config.example.json`.
 
+Cleanup keys (optional positive whole minutes, maximum 43200; invalid = default):
+- `empty_tab_minutes`: default `5`. The strip closes unselected tabs with no live terminal and no mod pane
+  after this grace period. Zero-pane tabs count; page/mixed tabs and incomplete pane snapshots never count.
+- `finished_terminal_minutes`: default `1440` (24 hours). Finished core terminal records older than this are
+  removed with `hc rm`, including their screen history. Live terminals are never killed or removed.
+
 **Reading the config**
 
 - **Python tools** run as `python -I <board_dir>/tools/<tool>.py`. `-I` keeps the script's folder off
@@ -363,6 +369,20 @@ log) and, without a vault, `reviews/` (the reviewer's review notes).
     `taskboard.handingOut` = `{address: at}`; `available()` (`taskboard/release.js` `isRestarting`) excludes a
     marked agent in both instances. The strip clears a leftover entry on load, as for `taskboard.reviewing` and
     `taskboard.messaging`.
+
+### Empty tabs and finished terminal sweep
+
+The taskboard strip runs cleanup after refresh, including with Manager off (`sweep.js`,
+`tests/sweep.test.mjs`). Shared key `taskboard.staleTabs` holds `{tab id: first observed stale time}`.
+Selecting a tab or adding a live terminal/mod pane clears its clock; removed tabs drop out. The selected tab of
+every space and `focused().tab` are protected, with a fresh synchronous check before each `tab.close`.
+Closing the last unselected empty tab may close its empty space (`confirmed: true`).
+
+At most once a minute, without overlapping sweeps, the strip reads `hc ls --all --json`. Its CLI summary omits
+`finished_ms`, so each finished candidate is read with `hc get --json <address>` before comparing the actual
+finish time (never creation time). Missing/invalid finish times are preserved. Any terminal still attached to a
+pane or displayed by the current focus/peek is preserved too. `hc rm` refuses a terminal recovered to live
+state. Failures appear in the strip and retry on a later sweep; they do not stop hand-outs or review rounds.
 
 ## 8. Removed parts (TASK-113, 2026-12-11)
 
