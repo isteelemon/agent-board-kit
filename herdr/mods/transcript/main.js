@@ -230,12 +230,16 @@ export default class Transcript extends View {
       if (text.length < this.tx.consumed) this.tx = newTranscript();
       const atEnd = this.atEnd();
       const changed = feed(this.tx, text);
-      if (changed || jump) {
+      const recovered = !!this.error;
+      this.error = null;
+      if (changed || jump || recovered) {
         if (jump || atEnd) this.scroll.scroll_to_item(this.shownCount() + 1);
         cx.notify();
       }
     } catch (e) {
-      this.error = `Could not read the transcript: ${e}`;
+      // Claude writes the transcript with the first message: until then a missing file is an empty session.
+      const absent = await readTextFile(this.path).then((t) => t === null, () => false);
+      this.error = absent ? null : `Could not read the transcript: ${e}`;
       cx.notify();
     } finally {
       this.loading = false;
